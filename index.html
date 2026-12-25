@@ -13,8 +13,8 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Dive">
 <meta name="theme-color" content="#4c9f45">
-<script type="importmap">{"imports":{"./src/audio.js":"./src/audio.js?v=15233c57e3","./src/input.js":"./src/input.js?v=15233c57e3","./src/render.js":"./src/render.js?v=15233c57e3","./src/sim.js":"./src/sim.js?v=15233c57e3","./src/touch.js":"./src/touch.js?v=15233c57e3","./src/tutorial.js":"./src/tutorial.js?v=15233c57e3"}}</script>
-<link rel="stylesheet" href="src/style.css?v=15233c57e3">
+<script type="importmap">{"imports":{"./src/audio.js":"./src/audio.js?v=4a90d79927","./src/input.js":"./src/input.js?v=4a90d79927","./src/render.js":"./src/render.js?v=4a90d79927","./src/sim.js":"./src/sim.js?v=4a90d79927","./src/touch.js":"./src/touch.js?v=4a90d79927","./src/tutorial.js":"./src/tutorial.js?v=4a90d79927"}}</script>
+<link rel="stylesheet" href="src/style.css?v=4a90d79927">
 </head>
 <body>
 <canvas id="view" aria-label="Ultimate frisbee match"></canvas>
@@ -52,7 +52,7 @@
     <table id="keys"></table>
     <ul>
       <li><b>You can't run with the disc.</b> Skid to a stop, pivot, and throw before the marker counts to 10.</li>
-      <li><b>Tap throw</b> for a quick pass to whoever you point at. <b>Hold</b> it and the target moves outwards. Let go when it turns green: it lingers there for a moment.</li>
+      <li><b>Tap throw</b> for a quick pass to whoever you point at. <b>Hold</b> it and the target moves outwards. Let go when it turns green: it lingers there for a moment. Missed it? Keep holding and the target comes back.</li>
       <li><b>Bend it:</b> let go while your aim is still turning and the disc curves that way. The jump button throws a high one over the top.</li>
       <li><b>Fake</b> with the dive button while you hold the disc. If the defender in front of you falls for it and jumps, turn and throw the other way. It works less often each time.</li>
       <li><b>You become the receiver</b> as soon as you throw. Leave the stick alone and they chase it; take over to jump or dive.</li>
@@ -68,6 +68,6 @@
 <div id="ready" class="over" hidden><div class="card small"><h2>You're ready</h2><p>Start with Very easy: your team-mates are strong and the other team makes mistakes.</p><button class="big" id="first">Play Very easy</button><button id="readymenu">Back to menu</button></div></div>
 <div id="wipe"></div>
 <p id="fail" hidden>This game needs WebGL, which is switched off or missing in this browser.</p>
-<script type="module" src="src/main.js?v=15233c57e3"></script>
+<script type="module" src="src/main.js?v=4a90d79927"></script>
 </body>
 </html>

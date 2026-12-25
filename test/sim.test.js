@@ -134,9 +134,21 @@ test('holding the throw gives a generous moment to let go, and any of it deliver
   assert.ok(good.length * 0.05 > 0.7, `window only ${(good.length * 0.05).toFixed(2)} s`);
 });
 
+test('missing the moment is fine: the power comes back down and turns green again', () => {
+  const g = scene([A]); Object.assign(g.players[1], { x: 14, z: 0 }); g.players[0].aim = 0; const seen = []; let top = 0;
+  run(g, 7, () => { const p = g.players[0]; top = Math.max(top, p.charge); const l = p.kind && g.humanThrow(p).lock; if (seen.at(-1) !== !!l) seen.push(!!l); return { a: { throw: true } }; });
+  assert.equal(top, 1); assert.ok(seen.filter(Boolean).length >= 2, String(seen));
+  run(g, 5, (() => { let done = false; return () => { done ||= g.players[0].kind && g.humanThrow(g.players[0]).lock; return { a: { throw: !done } }; }; })()); assert.equal(g.stats[0].passes, 1);
+});
+
+test('aiming is steady when the target is far away', () => {
+  const nudge = (secs) => { const g = scene([A]); const p = g.players[0]; p.aim = 0; run(g, secs, { a: { throw: true } }); const from = p.aim; run(g, 0.1, { a: { mz: 1, throw: true } }); return p.aim - from; };
+  assert.ok(nudge(1.7) < 0.1, `moved ${nudge(1.7)}`); assert.ok(nudge(0.25) > nudge(1.7));
+});
+
 test('releasing while turning bends the disc', () => {
   const g = scene([{ id: 'a', team: 0, slot: 0 }]); g.players[0].aim = 0;
-  run(g, 0.3, { a: { mx: 1, throw: true } }); run(g, 0.12, { a: { mz: 1, throw: true } }); run(g, 0.03, { a: { mz: 1 } });
+  run(g, 0.3, { a: { mx: 1, throw: true } }); run(g, 0.3, { a: { mz: 1, throw: true } }); run(g, 0.03, { a: { mz: 1 } });
   assert.equal(g.disc.state, 'air'); assert.ok(g.disc.curve > 0.3);
 });
 

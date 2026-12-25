@@ -189,15 +189,22 @@ export class Game {
 
   newPath() { const d = this.disc; d.path = pathOf(d, this.time); for (const p of this.players) p.ai.ic = null; }
 
+  // Fastest turn while charging (rad/s): the target sweeps at a steady pace, near or far.
+  turnRate(p, pull) {
+    const H = HOLD[pull ? 'pull' : p.kind];
+    return clamp(24 / (H.near + (H.far - H.near) * p.charge), 0.75, 2.6);
+  }
+
   // The throw a human would make right now (also what the preview shows).
   // Holding the button moves the landing spot outwards. When it reaches a team-mate the throw
   // locks on: letting go anywhere in that window delivers the pass.
   humanThrow(p, pull = this.phase === 'pull') {
     const kind = pull ? 'pull' : p.kind || 'flat', H = HOLD[kind], vy = KINDS[kind].vy;
-    const bend = clamp(p.swing * 0.32, -1, 1), curve = Math.abs(bend) < 0.3 ? 0 : bend;
+    const bend = clamp(p.swing, -1, 1);
+    const curve = Math.abs(bend) < 0.6 ? 0 : bend;
     const dist = H.near + (H.far - H.near) * Math.min(1, p.charge);
     let ang = p.aim, to = null, mark = null;
-    if (!pull && !curve) {
+    if (!pull && Math.abs(curve) < 0.85) { // a pass that is on beats a half-hearted bend
       let best = 0.24, s;
       for (const m of this.mates(p)) {
         const l = this.lead(p, m, kind), diff = Math.abs(angDiff(l.ang, p.aim));
@@ -206,7 +213,7 @@ export class Game {
       if (s) {
         mark = hyp(s.tx - p.x, s.tz - p.z);
         if (Math.abs(dist - mark) < LOCK) return Object.assign(s, { lock: true, dist, mark });
-        ang += angDiff(s.ang, p.aim) * 0.7;
+        if (!curve) ang += angDiff(s.ang, p.aim) * 0.7;
       }
     }
     return { ang, speed: speedFor(kind, dist + (kind === 'flat' ? 2 : 0)), vy, curve, kind, to, lock: false, dist, mark };
@@ -238,23 +245,31 @@ export class Game {
     if (hyp(ax, az) > 0.3) {
       let want = Math.atan2(az, ax);
       if (pull) { const f = this.dir[p.team] > 0 ? 0 : Math.PI; want = f + clamp(angDiff(want, f), -0.6, 0.6); }
-      turned = clamp(angDiff(want, p.aim), -6.5 * dt, 6.5 * dt);
-      p.aim += turned;
+      // The further out the target, the slower the aim turns; it also eases in instead of snapping.
+      const diff = angDiff(want, p.aim), slow = p.kind && p.held > TAP; // a point-and-tap stays quick
+      const top = slow ? this.turnRate(p, pull) : 6.5, ease = slow ? 7 : 20;
+      const rate = clamp(diff * ease, -top, top); turned = rate / top;
+      p.aim += clamp(rate * dt, -Math.abs(diff), Math.abs(diff));
     }
-    // Swing: how fast the arm is sweeping right now. Release mid-sweep to bend the disc.
-    p.swing += (turned / Math.max(dt, 1e-4) - p.swing) * Math.min(1, dt * 7);
+    // Swing: -1 to 1, how firmly the arm is sweeping. Release mid-sweep to bend the disc.
+    p.swing += (turned - p.swing) * Math.min(1, dt * 9);
     p.face = p.aim;
 
     const start = !p.kind && ((inp.throw && !h.prev.throw && 'flat') || (inp.jump && !h.prev.jump && 'lob'));
     if (!pull && inp.dive && !h.prev.dive) return this.fake(p);
-    if (start) { p.kind = start; p.charge = 0; p.held = 0; }
+    if (start) { p.kind = start; p.charge = 0; p.held = 0; p.swing = 0; p.back = false; p.peak = 0; }
     else if (p.kind) {
       const down = p.kind === 'flat' ? inp.throw : inp.jump;
       if (down) {
         p.held += dt;
         // the power lingers while it is right for a team-mate, so the moment is easy to hit
         const t = this.humanThrow(p), slow = t.lock && Math.abs(t.dist - t.mark) < 2.5 ? 0.3 : 1;
-        p.charge = Math.min(1, p.charge + (dt * slow) / HOLD[t.kind].secs); return;
+        const step = (dt * slow) / HOLD[t.kind].secs;
+        // up to full, a short pause, back down, and round again for as long as the button is held
+        if (p.back) { p.charge = Math.max(0, p.charge - step); if (!p.charge) p.back = false; }
+        else if (p.charge < 1) { p.charge = Math.min(1, p.charge + step); p.peak = 0; }
+        else if ((p.peak += dt) > 0.3) p.back = true;
+        return;
       }
       let th;
       if (p.held < TAP && !pull) {

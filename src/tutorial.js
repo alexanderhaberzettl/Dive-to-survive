@@ -28,7 +28,7 @@ export const LESSONS = [
     title: 'Set the power', button: 'throw', text: 'Your team-mate is far away. Point at them and hold {throw}: the target moves outwards. Let go when it turns green.', at: { 0: [-9, 3], 1: [13, -3] }, holder: 0,
     check: (g, ev) => {
       if (caught(ev)) return g.last.held >= TAP ? 'win' : 'That was a quick tap. This time hold the button, then let go.';
-      if (lost(ev)) return g.last.charge > 0.6 ? 'Too far. Let go as soon as the target turns green.' : 'Too short. Hold until the target turns green.';
+      if (lost(ev)) return g.last.charge > 0.6 ? 'Too far. Let go on green. If you miss it, keep holding: the target comes back.' : 'Too short. Hold until the target turns green.';
     },
   },
   {
