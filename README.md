@@ -9,6 +9,11 @@ A 3D cartoon ultimate frisbee game for the browser. One to four people share one
 
 Needs Node 20+ and nothing else: no install, no build step. Three.js and the fonts are in `vendor/`.
 
+## Put it online
+
+The repository can be served as it is by GitHub Pages: Settings > Pages > Deploy from a branch, folder `/ (root)`.
+`.nojekyll` tells Pages to serve the files untouched. Every push to the chosen branch updates the site.
+
 ## Controls
 
 | | Keyboard left | Keyboard right | Gamepad |
