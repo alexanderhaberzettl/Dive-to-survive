@@ -103,6 +103,23 @@ function padMenu() {
   }
 }
 
+// Full screen: a button where the browser allows it, else (iPhone) the Home Screen route.
+const root = document.documentElement, goFull = root.requestFullscreen || root.webkitRequestFullscreen;
+const fullEl = () => document.fullscreenElement || document.webkitFullscreenElement;
+const canFull = !!goFull && !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
+const installed = navigator.standalone || matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
+document.querySelectorAll('.fs').forEach((b) => {
+  b.hidden = !canFull || installed;
+  b.onclick = async () => {
+    try {
+      if (fullEl()) await (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+      else { await goFull.call(root, { navigationUI: 'hide' }); if (In.touchFirst) await screen.orientation?.lock?.('landscape'); }
+    } catch { /* refused, or this device cannot lock its rotation */ }
+  };
+});
+for (const t of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(t, () => document.querySelectorAll('.fs').forEach((b) => (b.textContent = fullEl() ? 'Leave full screen' : 'Full screen')));
+$('#homescreen').hidden = canFull || installed || !In.touchFirst || self !== top;
+
 /* ---------- reactions: words, crowd, sound ---------- */
 
 function pop(text, sub = '', color = '#fff', t = 1.5) {

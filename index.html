@@ -5,6 +5,14 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Dive to Survive</title>
 <meta name="claude:search" content="A 3D cartoon ultimate frisbee game for one to four people sharing one screen, on touch controls, keyboard and gamepads. Works on phones, tablets and computers. Players throw curving discs, jump and dive for catches while a crowd cheers, and score in end zones. Arcade sports game, local multiplayer, couch co-op.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Dive">
+<meta name="theme-color" content="#4c9f45">
 <link rel="stylesheet" href="src/style.css">
 </head>
 <body>
@@ -29,7 +37,8 @@
   <p class="note" id="padnote">Gamepads show up here once you press a button on them.</p>
   <p class="note" id="turn">Turn your phone sideways to see more of the pitch.</p>
   <section class="opts" id="opts"></section>
-  <div class="row"><button id="play" class="big">Play</button><button id="how">How to play</button></div>
+  <div class="row"><button id="play" class="big">Play</button><button id="how">How to play</button><button class="fs" hidden>Full screen</button></div>
+  <p class="note" id="homescreen" hidden>For full screen, tap your browser's Share button, then "Add to Home Screen", and open the game from there.</p>
 </main>
 
 <div id="sheet" class="over" hidden>
@@ -49,7 +58,7 @@
   </div>
 </div>
 
-<div id="pause" class="over" hidden><div class="card small"><h2>Time-out</h2><button class="big" id="resume">Resume</button><button id="pausehow">How to play</button><button id="mute"></button><button id="quit">Back to menu</button></div></div>
+<div id="pause" class="over" hidden><div class="card small"><h2>Time-out</h2><button class="big" id="resume">Resume</button><button id="pausehow">How to play</button><button id="mute"></button><button class="fs" hidden>Full screen</button><button id="quit">Back to menu</button></div></div>
 <div id="end" class="over" hidden><div class="card small"><h2></h2><table></table><button class="big" id="again">Rematch</button><button id="tomenu">Back to menu</button></div></div>
 <div id="wipe"></div>
 <p id="fail" hidden>This game needs WebGL, which is switched off or missing in this browser.</p>
