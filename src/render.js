@@ -3,8 +3,8 @@ import * as T from '../vendor/three.module.js';
 import { F } from './sim.js';
 
 export const TEAMS = [
-  { name: 'Sun Dogs', color: '#ff6b2c', dark: '#8f2a0c', trim: '#fff1cf' },
-  { name: 'Night Herons', color: '#3b5bff', dark: '#1a237a', trim: '#e9f0ff' },
+  { name: 'Treasure Divers', color: '#ff6b2c', dark: '#8f2a0c', trim: '#fff1cf' },
+  { name: 'Flying Flamingos', color: '#3b5bff', dark: '#1a237a', trim: '#e9f0ff' },
 ];
 export const PCOL = ['#ffe14a', '#5cf2c8', '#ff7ad1', '#ffffff'];
 
