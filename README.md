@@ -40,6 +40,7 @@ regulation (64 x 28 m) to suit 3v3 to 5v5. After a turnover in an end zone, play
 ## Code
 
 - `src/sim.js`: rules, disc flight, movement, AI. No browser code, so tests run it in Node.
+- `src/tutorial.js`: the playable lessons.
 - `src/render.js`: Three.js scene, characters, crowd, camera.
 - `src/audio.js`: synthesised crowd and effects.
 - `src/input.js`: keyboard halves and gamepads.

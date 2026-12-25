@@ -110,6 +110,20 @@ test('a fake keeps the disc, fools the computer defender and leaves humans alone
   assert.deepEqual(go([A]), [true, true]); assert.deepEqual(go([A, B]), [false, false]);
 });
 
+test('holding your aim after a throw does not send the receiver away', () => {
+  const g = scene([A]); delete g.aiMove; Object.assign(g.players[1], { x: 12, z: 0 });
+  run(g, 0.1, { a: { mx: 1 } }); run(g, 0.05, { a: { mx: 1, throw: true } });
+  assert.ok(has(run(g, 3, { a: { mx: 1 } }, 'catch'), 'catch'));
+});
+
+test('a high throw clears a defender standing right in front', () => {
+  for (const level of ['veryeasy', 'normal', 'hard']) {
+    const g = scene([A]); g.level = level; Object.assign(g.players[1], { x: 12, z: 0 }); Object.assign(g.players[3], { x: 1.9, z: 0 });
+    run(g, 0.1, { a: { mx: 1 } }); run(g, 0.05, { a: { mx: 1, jump: true } });
+    const ev = run(g, 4, { a: {} }, 'catch'); assert.ok(has(ev, 'catch') && !has(ev, 'block'), level);
+  }
+});
+
 test('releasing while turning bends the disc', () => {
   const g = scene([{ id: 'a', team: 0, slot: 0 }]); g.players[0].aim = 0;
   run(g, 0.3, { a: { mx: 1, throw: true } }); run(g, 0.12, { a: { mz: 1, throw: true } }); run(g, 0.03, { a: { mz: 1 } });

@@ -41,7 +41,7 @@ export function flyStep(d, dt) {
 const RELEASE_Y = 1.3, RELEASE_R = 0.8;
 export const KINDS = {
   flat: { vy: 1.2, min: 9, max: 27 },
-  lob: { vy: 8.5, min: 7, max: 22 },
+  lob: { vy: 8.5, y: 2, min: 7, max: 22 },
   pull: { vy: 5, min: 18, max: 34 },
 };
 
@@ -55,9 +55,9 @@ export function pathOf(d, t0 = 0, step = 0.05) {
   return out;
 }
 
-function launch(from, ang, speed, vy, curve) {
+function launch(from, { ang, speed, vy, curve, kind }) { // the high throw leaves from overhead
   return {
-    x: from.x + Math.cos(ang) * RELEASE_R, y: RELEASE_Y, z: from.z + Math.sin(ang) * RELEASE_R,
+    x: from.x + Math.cos(ang) * RELEASE_R, y: KINDS[kind]?.y || RELEASE_Y, z: from.z + Math.sin(ang) * RELEASE_R,
     vx: Math.cos(ang) * speed, vy, vz: Math.sin(ang) * speed, curve,
   };
 }
@@ -68,7 +68,7 @@ const TABLE = {};
 for (const [k, K] of Object.entries(KINDS)) {
   TABLE[k] = [];
   for (let s = K.min; s <= K.max; s += 0.5) {
-    const p = pathOf(launch(O, 0, s, K.vy, 0));
+    const p = pathOf(launch(O, { ang: 0, speed: s, vy: K.vy, curve: 0, kind: k }));
     const hit = p.find((q) => q.t > 0.15 && q.y < 1.15) || p[p.length - 1];
     TABLE[k].push({ s, range: hit.x });
   }
@@ -80,7 +80,7 @@ export function planThrow(from, tx, tz, kind = 'flat', curve = 0) {
   const d = hyp(tx - from.x, tz - from.z), want = kind === 'flat' ? d + 2 : d;
   const speed = (TABLE[kind].find((r) => r.range >= want) || TABLE[kind].at(-1)).s;
   const vy = KINDS[kind].vy;
-  const p = pathOf(launch(O, 0, speed, vy, curve));
+  const p = pathOf(launch(O, { ang: 0, speed, vy, curve, kind }));
   const at = p.find((q) => hyp(q.x, q.z) >= d) || p[p.length - 1];
   const ang = Math.atan2(tz - from.z, tx - from.x) - Math.atan2(at.z, at.x);
   return { ang, speed, vy, curve, kind, time: at.t };
@@ -105,7 +105,7 @@ export class Game {
           face: 0, st: 'run', t: 0, human: null, aim: 0, charge: 0, kind: null, swing: 0,
           noTouch: 0, ai: {}, throwT: 9, catchT: 9, fakeT: 9, fakes: 0,
         });
-    this.humans = humans.map((h) => ({ ...h, pid: -1, prev: {}, assist: false }));
+    this.humans = humans.map((h) => ({ ...h, pid: -1, prev: {}, assist: false, grip: null }));
     for (const h of this.humans) {
       const p = this.players.find((q) => q.team === h.team && !q.human);
       if (p) { p.human = h; h.pid = p.id; }
@@ -156,7 +156,7 @@ export class Game {
 
   release(p, th) {
     const d = this.disc;
-    Object.assign(d, launch(p, th.ang, th.speed, th.vy, th.curve), {
+    Object.assign(d, launch(p, th), {
       state: 'air', holder: null, thrower: p, thrTeam: p.team, age: 0, tipped: false,
       lastIn: { x: p.x, z: p.z }, path: null, flight: (d.flight || 0) + 1,
     });
@@ -171,7 +171,7 @@ export class Game {
     if (p.human && !d.pull) {
       let r = th.to;
       if (!r) r = this.mates(p).map((q) => [q, this.intercept(q).slack]).sort((a, b) => b[1] - a[1])[0]?.[0];
-      if (r && !r.human) { const h = p.human; this.assign(h, r); h.assist = true; }
+      if (r && !r.human) { const h = p.human; this.assign(h, r); h.assist = true; h.grip = hyp(h.prev.mx || 0, h.prev.mz || 0) > 0.2 ? Math.atan2(h.prev.mz, h.prev.mx) : null; }
     }
     if (d.pull) this.focusHumans(1 - p.team);
   }
@@ -193,7 +193,7 @@ export class Game {
     }
     return { ang, speed: K.min + (K.max - K.min) * Math.min(1, p.charge), vy: K.vy, curve: Math.abs(curve) < 0.12 ? 0 : curve, kind, to };
   }
-  preview(p) { const t = this.humanThrow(p); return pathOf(launch(p, t.ang, t.speed, t.vy, t.curve)); }
+  preview(p) { const t = this.humanThrow(p); return pathOf(launch(p, t)); }
 
   lead(p, m, kind, curve = 0) {
     let x = m.x, z = m.z, th;
@@ -233,7 +233,7 @@ export class Game {
         const c = this.mates(p).map((m) => this.lead(p, m, p.kind))
           .map((t) => [t, Math.abs(angDiff(t.ang, p.aim)) + hyp(t.tx - p.x, t.tz - p.z) * 0.008])
           .sort((a, b) => a[1] - b[1])[0];
-        if (c && c[1] < 1.2) th = this.level.endsWith('easy') ? this.around(p, c[0]) : c[0];
+        if (c && c[1] < 1.2) th = this.level.endsWith('easy') && p.kind !== 'lob' ? this.around(p, c[0]) : c[0];
         else p.charge = 0.35;
       }
       if (pull) p.charge = Math.max(0.25, p.charge);
@@ -290,7 +290,9 @@ export class Game {
           else if (lost) this.aiHold(p, dt);
           else if (d.holder !== p) {
             const m = hyp(inp.mx, inp.mz);
-            if (m > 0.2) h.assist = false;
+            // still holding the direction you threw in? That was aiming, not steering the receiver.
+            if (m <= 0.2 || (h.grip !== null && Math.abs(angDiff(Math.atan2(inp.mz, inp.mx), h.grip)) > 0.7)) h.grip = null;
+            if (m > 0.2 && h.grip === null) h.assist = false;
             if (h.assist && d.state === 'air') this.aiMove(p, cmd);
             else { cmd.mx = inp.mx; cmd.mz = inp.mz; }
             cmd.jump = inp.jump && !h.prev.jump;
@@ -578,7 +580,7 @@ export class Game {
   aiMove(p, cmd) {
     const d = this.disc, b = p.ai.bite;
     if (b && this.time < b.until) { // fooled: lunge at the fake, then a moment to recover
-      if (b.jump && this.time > b.jump) { cmd.jump = true; b.jump = 0; }
+      if (b.jump && this.time > b.jump) { cmd.jump = true; b.jump = 0; p.vx *= 0.2; p.vz *= 0.2; } // straight up, not into the open lane
       if (b.jump) this.go(p, cmd, b.x, b.z);
       return;
     }
@@ -682,7 +684,7 @@ export class Game {
 
   // How safe is this throw? Smallest gap (m) any defender has to the disc before it arrives.
   safety(p, th) {
-    const path = pathOf(launch(p, th.ang, th.speed, th.vy, th.curve)), foes = this.foes(p);
+    const path = pathOf(launch(p, th)), foes = this.foes(p);
     let gap = 9;
     for (const q of path) {
       if (q.t > th.time + 0.05) break;

@@ -55,6 +55,8 @@ function stick(zone, id) {
   };
 }
 
+export function pulseTouch(root, key) { root.querySelectorAll('.btns button').forEach((b) => b.classList.toggle('pulse', b.dataset.b === key)); }
+
 export function labelTouch(root, i, holding) {
   const p = root.children[i]; if (!p) return;
   const t = holding ? { throw: 'Throw', jump: 'High', dive: 'Fake' } : { throw: 'Switch', jump: 'Jump', dive: 'Dive' };

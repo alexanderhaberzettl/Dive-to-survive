@@ -1,8 +1,9 @@
 import { Game, F, STALL_MAX } from './sim.js';
+import { Drill, LESSONS } from './tutorial.js';
 import { View, TEAMS, PCOL } from './render.js';
 import * as In from './input.js';
 import * as Au from './audio.js';
-import { buildTouch, resetTouch, labelTouch, isTouch } from './touch.js';
+import { buildTouch, resetTouch, labelTouch, pulseTouch, isTouch } from './touch.js';
 
 const $ = (q) => document.querySelector(q);
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -45,26 +46,52 @@ function drawKeys() {
 
 /* ---------- flow ---------- */
 
-let game, mode = 'menu', time = 0, slow = 0, wiping = false;
+let game, drill = null, mode = 'menu', time = 0, slow = 0, wiping = false;
 const show = (id, on) => { $(id).hidden = !on; };
 
 function attract() {
-  mode = 'menu'; In.state.playing = false; game = new Game({ size: 3, target: 99 }); view.setGame(game); Au.ambience(0);
-  for (const i of ['#hud', '#touch', '#pause', '#end', '#sheet']) show(i, false);
+  setDrill(null); mode = 'menu'; In.state.playing = false; game = new Game({ size: 3, target: 99 }); view.setGame(game); Au.ambience(0);
+  for (const i of ['#hud', '#touch', '#pause', '#end', '#ready', '#sheet']) show(i, false);
   $('#pop').className = ''; show('#menu', true); drawLanes(); drawOpts(); $('#play').focus();
 }
+function setDrill(d) { drill = d; document.body.classList.toggle('drill', !!d); show('#coach', !!d); }
 function start() {
   const hs = In.devices().filter((d) => (lanes[d] ?? -1) >= 0); let slot = 0; const count = [0, 0], humans = [];
   for (const d of hs) if (count[lanes[d]] < opts.size && slot < 4) { count[lanes[d]]++; humans.push({ id: d, team: lanes[d], slot: slot++ }); }
   if (!humans.length) { const id = In.devices()[0]; lanes[id] = 0; drawLanes(); humans.push({ id, team: 0, slot: 0 }); }
+  begin(new Game({ ...opts, humans }));
+}
+function learn(id) {
+  const on = In.devices(); id = typeof id === 'string' ? id : on.find((d) => (lanes[d] ?? -1) >= 0) || on[0];
+  const d = new Drill({ id, team: 0, slot: 0 }); begin(d, d); coach();
+}
+function begin(g, d = null) {
   Au.initAudio(); document.activeElement?.blur();
-  game = new Game({ ...opts, humans }); view.setGame(game); mode = 'play'; In.state.playing = true; hudKey = ''; hintKey = {};
-  for (const i of ['#menu', '#pause', '#end', '#sheet']) show(i, false); show('#hud', true);
+  game = g; setDrill(d); view.setGame(game); slow = 0; $('#pop').className = ''; mode = 'play'; In.state.playing = true; hudKey = ''; hintKey = {};
+  for (const i of ['#menu', '#pause', '#end', '#ready', '#sheet']) show(i, false); show('#hud', true);
   $('#hints').innerHTML = game.humans.map((h) => `<div class="hint" style="--c:${PCOL[h.slot]}"></div>`).join('');
   const fingers = game.humans.filter((h) => isTouch(h.id)); buildTouch($('#touch'), fingers.map((h) => ({ id: h.id, color: PCOL[h.slot] }))); show('#touch', fingers.length > 0);
   document.body.classList.toggle('fingers', fingers.length > 0);
-  game.drain(); pullPop(); Au.sfx.whistle(); Au.ambience(0.12);
+  game.drain(); if (!drill) pullPop(); Au.sfx.whistle(); Au.ambience(0.12);
 }
+// The coach card: what to do now, in this player's own keys.
+function coach() {
+  const L = drill.lesson, id = drill.humans[0].id, l = In.labelsFor(id), t = isTouch(id), k = (s) => `<kbd>${s}</kbd>`;
+  const names = { move: t ? 'the stick' : k(l.move), throw: k(l.throw), switch: k(t ? 'Switch' : l.throw), jump: k(l.jump), high: k(t ? 'High' : l.jump), dive: k(l.dive), fake: k(t ? 'Fake' : l.dive) };
+  const c = $('#coach'), say = drill.status === 'win' || drill.status === 'done' ? 'Nice, that\'s it!' : drill.tip || L.text;
+  c.className = drill.status === 'play' ? (drill.tip ? 'fail' : '') : drill.status === 'fail' ? 'fail' : 'win';
+  c.querySelector('small').textContent = `${drill.index + 1} of ${LESSONS.length}`; c.querySelector('h2').textContent = L.title;
+  c.querySelector('p').innerHTML = say.replace(/\{(\w+)\}/g, (_, n) => names[n]) + (L.live && drill.status === 'play' ? ' <b id="live"></b>' : '');
+  $('#prev').disabled = drill.index === 0; pulseTouch($('#touch'), drill.status === 'play' ? L.button : '');
+}
+$('#prev').onclick = $('#skip').onclick = (e) => {
+  if (!drill || mode !== 'play') return; e.currentTarget.blur();
+  if (e.currentTarget.id === 'skip' && drill.index === LESSONS.length - 1) ready(); else drill.goTo(drill.index + (e.currentTarget.id === 'skip' ? 1 : -1));
+};
+function ready() { mode = 'ready'; In.state.playing = false; resetTouch(); show('#touch', false); show('#coach', false); show('#ready', true); $('#first').focus(); }
+$('#learn').onclick = learn; $('#readymenu').onclick = attract;
+$('#first').onclick = () => { opts.level = 'veryeasy'; save(); const id = drill.humans[0].id; if ((lanes[id] ?? -1) < 0) lanes[id] = 0; start(); };
+
 function pause(on) {
   if (mode !== (on ? 'play' : 'pause')) return;
   resetTouch(); show('#touch', !on && game.humans.some((h) => isTouch(h.id)));
@@ -94,10 +121,12 @@ function padMenu() {
       if (!$('#sheet').hidden) { if (press('throw') || press('dive')) how(false); }
       else {
         if (side && side !== q.side) { const o = [0, -1, 1], n = Math.max(0, Math.min(2, o.indexOf(lanes[id] ?? -1) + side)); lanes[id] = o[n]; save(); drawLanes(); }
-        if (press('start') || press('throw')) { if ((lanes[id] ?? -1) < 0) { lanes[id] = 1; save(); drawLanes(); } else start(); }
+        if (press('jump')) learn(id);
+        else if (press('start') || press('throw')) { if ((lanes[id] ?? -1) < 0) { lanes[id] = 1; save(); drawLanes(); } else start(); }
       }
     } else if (mode === 'play') { if (press('start')) pause(true); }
     else if (mode === 'pause') { if (press('start') || press('throw')) { if (!$('#sheet').hidden) how(false); else pause(false); } }
+    else if (mode === 'ready') { if (press('start') || press('throw')) $('#first').click(); else if (press('dive')) attract(); }
     else if (mode === 'over' && !$('#end').hidden) { if (press('start') || press('throw')) start(); else if (press('dive')) attract(); }
     padPrev[id] = { ...i, side };
   }
@@ -132,7 +161,14 @@ const hype = (k) => { view.hype = Math.max(view.hype, k); Au.cheer(Math.min(1, k
 const WHY = { down: 'On the ground', out: 'Out of bounds', stall: 'Stalled out', interception: 'Intercepted' };
 
 function react(e) {
-  view.event(e); const live = mode === 'play' || mode === 'over', c = e.p && TEAMS[e.p.team].color;
+  view.event(e);
+  if (drill) {
+    if (e.type === 'lesson') coach();
+    if (e.type === 'lessonEnd') { coach(); if (e.win) hype(0.6); else Au.groan(0.5); }
+    if (e.type === 'tutorialDone') ready();
+    if (e.type === 'turnover' || e.type === 'pullSetup') return;
+  }
+  const live = mode === 'play' || mode === 'over', c = e.p && TEAMS[e.p.team].color;
   if (!live) { if (e.type === 'goal' || e.type.startsWith('layout')) view.hype = 1; return; }
   switch (e.type) {
     case 'throw': Au.sfx.throw(e.speed); break;
@@ -178,6 +214,7 @@ function hud() {
     document.querySelectorAll('#stall i').forEach((q, i) => (q.className = i < n ? 'on' : '')); $('#stall').className = n >= 7 ? 'hot' : '';
     $('#mid small').textContent = game.phase === 'pull' ? 'Pull' : game.phase === 'live' ? (n ? `Stalling ${n}` : 'Stall count') : `First to ${game.target}`;
   }
+  const lv = drill && document.getElementById('live'); if (lv) lv.textContent = drill.lesson.live(drill);
   game.humans.forEach((h, i) => {
     const p = game.players[h.pid], l = In.labelsFor(h.id), b = (q) => `<kbd>${l[q]}</kbd>`, hold = d.holder === p;
     const s = game.phase === 'pull' ? (hold ? 'pull' : 'wait') : hold ? (p.kind ? 'charge' : 'hold') : p.team === game.poss || (d.state === 'air' && d.thrTeam === p.team) ? 'off' : 'def';
@@ -193,7 +230,7 @@ function hud() {
 /* ---------- loop ---------- */
 
 function tick(dt) {
-  slow = Math.max(0, slow - dt); const sdt = dt * (slow > 0 ? 0.35 : 1), n = Math.max(1, Math.ceil(sdt / (1 / 90)));
+  slow = Math.max(0, slow - dt); const sdt = dt * (slow > 0 ? 0.35 : drill?.status === 'play' && drill.lesson.speed || 1), n = Math.max(1, Math.ceil(sdt / (1 / 90)));
   const inp = {}; if (mode === 'play') for (const h of game.humans) inp[h.id] = In.read(h.id);
   for (let i = 0; i < n; i++) game.step(sdt / n, inp);
   for (const e of game.drain()) react(e);

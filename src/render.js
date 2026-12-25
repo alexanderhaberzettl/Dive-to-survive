@@ -300,6 +300,7 @@ export class View {
     this.disc = disc3d(); this.disc.scale.setScalar(1.15); s.add(this.disc);
     this.spot = new T.Mesh(new T.RingGeometry(0.75, 0.95, 40).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.85, depthWrite: false })); this.spot.renderOrder = 2; s.add(this.spot);
     this.glow = new T.Mesh(new T.CircleGeometry(0.4, 24).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: '#143018', transparent: true, opacity: 0.5, depthWrite: false })); this.glow.renderOrder = 2; s.add(this.glow);
+    this.target = new T.Mesh(new T.RingGeometry(0.88, 1, 48).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: '#ffe14a', transparent: true, opacity: 0.95, depthWrite: false })); this.target.renderOrder = 2; s.add(this.target);
     // ribbon behind the disc
     this.TN = 26; this.trailPts = [];
     const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array(this.TN * 6), 3)); g.setAttribute('color', new T.BufferAttribute(new Float32Array(this.TN * 8), 4));
@@ -351,6 +352,8 @@ export class View {
       const e = d.state === 'air' ? d.path.at(-1) : d; this.spot.position.set(e.x, 0.055, e.z); this.spot.scale.setScalar(1 + Math.sin(time * 9) * 0.12);
       this.spot.material.color.set(g.inBounds(e.x, e.z) ? '#ffffff' : '#ff4040');
     }
+    this.target.visible = !!g.marker; // tutorial: stand here
+    if (g.marker) { this.target.position.set(g.marker.x, 0.05, g.marker.z); this.target.scale.setScalar(g.marker.r * (1 + Math.sin(time * 5) * 0.04)); }
     // trail
     if (d.state === 'air') { this.trailPts.unshift([dp.x, dp.y, dp.z]); this.trailPts.length = Math.min(this.trailPts.length, this.TN); } else this.trailPts.splice(-2);
     const P = this.trail.geometry.attributes.position, C = this.trail.geometry.attributes.color, tc = new T.Color(TEAMS[d.thrTeam || 0].color).lerp(new T.Color('#ffffff'), 0.45), n = this.trailPts.length;
@@ -400,10 +403,10 @@ export class View {
     this.clouds.forEach((c) => { c.position.x += dt * 0.5; if (c.position.x > 110) c.position.x = -110; });
 
     // broadcast camera: follow the disc, but never lose a human player
-    let x0 = d.x, x1 = d.x; const see = g.phase === 'pull' ? g.players : g.players.filter((p) => p.human);
+    let x0 = d.x, x1 = d.x; const see = g.active ? g.players.filter((p) => g.active.has(p.id)) : g.phase === 'pull' ? g.players : g.players.filter((p) => p.human);
     if (d.state === 'air') { const e = d.path?.at(-1); if (e) { const x = Math.max(-F.L, Math.min(F.L, e.x)); x0 = Math.min(x0, x); x1 = Math.max(x1, x); } }
     for (const p of see) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); }
-    let tx = (x0 + x1) / 2; if (d.holder && g.phase === 'live') tx += g.dir[d.holder.team] * 4;
+    let tx = (x0 + x1) / 2; if (d.holder && g.phase === 'live' && !g.active) tx += g.dir[d.holder.team] * 4;
     const half = Math.max(14, (x1 - x0) / 2 + 5), f = this.focus, tan = Math.tan((this.cam.fov * Math.PI) / 360);
     let dist = Math.max(33, half / (tan * this.cam.aspect)); if (g.phase === 'goal' && !calm) dist *= 0.82;
     if (menu) { tx = d.x * 0.85; dist = 38; }

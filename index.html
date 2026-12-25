@@ -28,6 +28,10 @@
   <div id="hints"></div>
 </div>
 <div id="touch" hidden></div>
+<section id="coach" aria-live="polite" hidden>
+  <div><small></small><h2></h2></div><p></p>
+  <div class="row"><button id="prev">Back</button><button id="skip">Skip</button></div>
+</section>
 <div id="pop" aria-live="polite"></div>
 
 <main id="menu">
@@ -37,7 +41,7 @@
   <p class="note" id="padnote">Gamepads show up here once you press a button on them.</p>
   <p class="note" id="turn">Turn your phone sideways to see more of the pitch.</p>
   <section class="opts" id="opts"></section>
-  <div class="row"><button id="play" class="big">Play</button><button id="how">How to play</button><button class="fs" hidden>Full screen</button></div>
+  <div class="row"><button id="play" class="big">Play</button><button id="learn">Tutorial</button><button id="how">How to play</button><button class="fs" hidden>Full screen</button></div>
   <p class="note" id="homescreen" hidden>For full screen, tap your browser's Share button, then "Add to Home Screen", and open the game from there.</p>
 </main>
 
@@ -60,6 +64,7 @@
 
 <div id="pause" class="over" hidden><div class="card small"><h2>Time-out</h2><button class="big" id="resume">Resume</button><button id="pausehow">How to play</button><button id="mute"></button><button class="fs" hidden>Full screen</button><button id="quit">Back to menu</button></div></div>
 <div id="end" class="over" hidden><div class="card small"><h2></h2><table></table><button class="big" id="again">Rematch</button><button id="tomenu">Back to menu</button></div></div>
+<div id="ready" class="over" hidden><div class="card small"><h2>You're ready</h2><p>Start with Very easy: your team-mates are strong and the other team makes mistakes.</p><button class="big" id="first">Play Very easy</button><button id="readymenu">Back to menu</button></div></div>
 <div id="wipe"></div>
 <p id="fail" hidden>This game needs WebGL, which is switched off or missing in this browser.</p>
 <script type="module" src="src/main.js"></script>
