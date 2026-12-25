@@ -137,6 +137,8 @@ function react(e) {
   switch (e.type) {
     case 'throw': Au.sfx.throw(e.speed); break;
     case 'jump': Au.sfx.jump(); break;
+    case 'fake': Au.sfx.fake(); break;
+    case 'bite': if (e.by.human) { pop('', 'Faked out!', '#fff', 0.9); view.hype = Math.max(view.hype, 0.45); } break;
     case 'dive': Au.sfx.dive(); break;
     case 'thud': Au.sfx.thud(); break;
     case 'catch': Au.sfx.catch(); break;
@@ -184,7 +186,7 @@ function hud() {
       labelTouch($('#touch'), game.humans.filter((q) => isTouch(q.id)).indexOf(h), hold);
       const el = $('#hints').children[i]; el.hidden = s !== 'pull'; el.innerHTML = `<b>P${h.slot + 1}</b> Hold Throw, let go to pull`; return;
     }
-    $('#hints').children[i].innerHTML = `<b>P${h.slot + 1}</b> ` + { pull: `${b('move')} aim ${b('throw')} hold, let go to pull`, wait: 'Get ready to receive', charge: `Let go to throw, turn to bend it ${b('dive')} fake`, hold: `${b('move')} aim ${b('throw')} throw ${b('jump')} high throw`, off: `${b('move')} run ${b('jump')} jump ${b('dive')} dive`, def: `${b('move')} run ${b('jump')} jump ${b('dive')} dive ${b('throw')} switch` }[s];
+    $('#hints').children[i].innerHTML = `<b>P${h.slot + 1}</b> ` + { pull: `${b('move')} aim ${b('throw')} hold, let go to pull`, wait: 'Get ready to receive', charge: `Let go to throw, turn to bend it ${b('dive')} fake`, hold: `${b('move')} aim ${b('throw')} throw ${b('jump')} high throw ${b('dive')} fake`, off: `${b('move')} run ${b('jump')} jump ${b('dive')} dive`, def: `${b('move')} run ${b('jump')} jump ${b('dive')} dive ${b('throw')} switch` }[s];
   });
 }
 

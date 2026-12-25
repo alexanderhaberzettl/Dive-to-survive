@@ -13,14 +13,14 @@ const rnd = (a = 0, b = 1) => a + Math.random() * (b - a);
 export const angDiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 
 // err: aim error, react: seconds before throwing, lag: how late they follow their opponent,
-// grab: extra reach on defence (m), rash: how badly they misjudge whether a pass is safe (m).
+// bite: how often a fake fools them, grab: extra reach on defence (m), rash: how badly they misjudge whether a pass is safe (m).
 export const LEVELS = {
-  veryeasy: { err: 0.12, react: 1.5, speed: 0.76, dive: 0.1, lag: 0.55, rash: 2.2, grab: -0.25, mark: 2.7 },
+  veryeasy: { bite: 1, err: 0.12, react: 1.5, speed: 0.76, dive: 0.1, lag: 0.55, rash: 2.2, grab: -0.25, mark: 2.7 },
   // the people on your side when you play on very easy
-  helper: { err: 0.015, react: 0.4, speed: 1.06, dive: 1, lag: 0.04, grab: 0.35 },
-  easy: { err: 0.085, react: 1.1, speed: 0.84, dive: 0.3, lag: 0.42, rash: 1.5, grab: -0.1 },
-  normal: { err: 0.045, react: 0.6, speed: 0.94, dive: 0.6, lag: 0.22 },
-  hard: { err: 0.02, react: 0.35, speed: 1, dive: 0.9, lag: 0.08 },
+  helper: { bite: 0.3, err: 0.015, react: 0.4, speed: 1.06, dive: 1, lag: 0.04, grab: 0.35 },
+  easy: { bite: 0.85, err: 0.085, react: 1.1, speed: 0.84, dive: 0.3, lag: 0.42, rash: 1.5, grab: -0.1 },
+  normal: { bite: 0.65, err: 0.045, react: 0.6, speed: 0.94, dive: 0.6, lag: 0.22 },
+  hard: { bite: 0.4, err: 0.02, react: 0.35, speed: 1, dive: 0.9, lag: 0.08 },
 };
 
 /* ---------- disc flight ---------- */
@@ -103,7 +103,7 @@ export class Game {
         this.players.push({
           id: this.players.length, team, idx: i, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0,
           face: 0, st: 'run', t: 0, human: null, aim: 0, charge: 0, kind: null, swing: 0,
-          noTouch: 0, ai: {}, throwT: 9, catchT: 9,
+          noTouch: 0, ai: {}, throwT: 9, catchT: 9, fakeT: 9, fakes: 0,
         });
     this.humans = humans.map((h) => ({ ...h, pid: -1, prev: {}, assist: false }));
     for (const h of this.humans) {
@@ -222,9 +222,9 @@ export class Game {
     p.face = p.aim;
 
     const start = !p.kind && ((inp.throw && !h.prev.throw && 'flat') || (inp.jump && !h.prev.jump && 'lob'));
+    if (!pull && inp.dive && !h.prev.dive) return this.fake(p);
     if (start) { p.kind = start; p.charge = 0; p.held = 0; }
     else if (p.kind) {
-      if (inp.dive && !h.prev.dive) { p.kind = null; p.charge = 0; this.emit('fake', { p }); return; }
       const down = p.kind === 'flat' ? inp.throw : inp.jump;
       if (down) { p.held += dt; p.charge = Math.min(1, p.held / (pull ? 1.1 : 0.85)); return; }
       let th;
@@ -239,6 +239,20 @@ export class Game {
       if (pull) p.charge = Math.max(0.25, p.charge);
       this.release(p, th || this.humanThrow(p));
     }
+  }
+
+  // Pump fake: computer defenders near the thrower may jump at a throw that never comes.
+  fake(p) {
+    p.kind = null; p.charge = 0;
+    if (p.fakeT < 0.7) return;
+    p.fakeT = 0; this.emit('fake', { p });
+    for (const q of this.foes(p)) {
+      if (q.human || q.st !== 'run' || hyp(q.x - p.x, q.z - p.z) > 4) continue;
+      if (Math.random() >= this.skill(q).bite * 0.6 ** p.fakes) continue; // the same trick wears off
+      q.ai.bite = { until: this.time + 1.15, jump: this.time + 0.12, x: p.x + Math.cos(p.aim) * 2, z: p.z + Math.sin(p.aim) * 2 };
+      this.emit('bite', { p: q, by: p });
+    }
+    p.fakes++;
   }
 
   // Easier levels: a quick pass finds its own way round, or over, the defender.
@@ -261,7 +275,7 @@ export class Game {
     if (this.phase === 'live') this.matchUp();
 
     for (const p of this.players) {
-      p.throwT += dt; p.catchT += dt; p.noTouch = Math.max(0, p.noTouch - dt);
+      p.throwT += dt; p.catchT += dt; p.fakeT += dt; p.noTouch = Math.max(0, p.noTouch - dt);
       const cmd = { mx: 0, mz: 0, jump: false, dive: false };
       const h = p.human, inp = h && (inputs[h.id] || {});
       if (h) {
@@ -461,7 +475,7 @@ export class Game {
 
   take(p, caught) {
     const d = this.disc;
-    d.state = 'held'; d.holder = p; p.catchT = 0; p.charge = 0; p.kind = null; p.swing = 0; p.aim = p.face; p.ai = {};
+    d.state = 'held'; d.holder = p; p.catchT = 0; p.fakes = 0; p.charge = 0; p.kind = null; p.swing = 0; p.aim = p.face; p.ai = {};
     if (!caught) p.aim = p.face = this.dir[p.team] > 0 ? 0 : Math.PI;
     if (!p.human) { // the disc carrier belongs to a human if the team has one
       const hs = this.humans.filter((h) => h.team === p.team);
@@ -562,7 +576,12 @@ export class Game {
   }
 
   aiMove(p, cmd) {
-    const d = this.disc;
+    const d = this.disc, b = p.ai.bite;
+    if (b && this.time < b.until) { // fooled: lunge at the fake, then a moment to recover
+      if (b.jump && this.time > b.jump) { cmd.jump = true; b.jump = 0; }
+      if (b.jump) this.go(p, cmd, b.x, b.z);
+      return;
+    }
     if (d.state === 'air') return this.aiChase(p, cmd);
     if (d.state === 'ground' && p.team === this.poss) {
       const spot = d.dead ? (d.brick ? { x: -this.dir[p.team] * (F.G - F.BRICK), z: 0 } : d.lastIn) : d;

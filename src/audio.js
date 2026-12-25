@@ -47,6 +47,7 @@ export function cheer(k) { // k: 0..1
 export function groan(k = 0.6) { if (ctx && !muted) voices(Math.round(12 * k), 0.09, 1.1, false); }
 export const sfx = {
   throw: (v) => hiss(0.5, 700 + v * 30, 2600, 0.3, 1.5), catch: () => { tone('triangle', 260, 120, 0.4, 0.09); hiss(0.5, 1800, 700, 0.08); },
+  fake: () => hiss(0.3, 500, 1500, 0.16, 1.5),
   block: () => { tone('square', 200, 70, 0.22, 0.12); hiss(0.8, 1200, 300, 0.15); }, jump: () => tone('sine', 220, 420, 0.12, 0.14), dive: () => hiss(0.4, 400, 1500, 0.35),
   thud: () => { tone('sine', 120, 42, 0.7, 0.2); hiss(0.5, 500, 150, 0.4); }, tick: (n) => tone('square', n > 7 ? 950 : 620, n > 7 ? 900 : 600, n > 7 ? 0.09 : 0.035, 0.07),
   whistle: () => { for (const a of [0, 0.2]) { tone('sine', 2350, 2420, 0.13, a ? 0.4 : 0.13, a); tone('sine', 2480, 2540, 0.09, a ? 0.4 : 0.13, a); } },

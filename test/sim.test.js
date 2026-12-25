@@ -101,6 +101,15 @@ test('on very easy a quick pass gets past the defender in front of you', () => {
   const ev = run(g, 3, { a: {} }, 'catch'); assert.ok(has(ev, 'catch') && !has(ev, 'block'));
 });
 
+test('a fake keeps the disc, fools the computer defender and leaves humans alone', () => {
+  const go = (humans) => {
+    const g = scene(humans); g.level = 'veryeasy'; delete g.aiMove; Object.assign(g.players[3], { x: 2, z: 0 }); g.players[0].aim = 0;
+    const ev = run(g, 0.05, { a: { dive: true } }); ev.push(...run(g, 0.4, { a: {} }));
+    assert.equal(g.disc.holder, g.players[0]); assert.ok(has(ev, 'fake')); return [has(ev, 'bite'), g.players[3].y > 0];
+  };
+  assert.deepEqual(go([A]), [true, true]); assert.deepEqual(go([A, B]), [false, false]);
+});
+
 test('releasing while turning bends the disc', () => {
   const g = scene([{ id: 'a', team: 0, slot: 0 }]); g.players[0].aim = 0;
   run(g, 0.3, { a: { mx: 1, throw: true } }); run(g, 0.12, { a: { mz: 1, throw: true } }); run(g, 0.03, { a: { mz: 1 } });

@@ -152,6 +152,9 @@ class Actor {
       o.x0 = 0.5 + c * 0.6; // backhand: arm across the body
     }
     if (p.throwT < 0.35) { o.twist = -0.85; o.a0 = 1.5; o.f0 = 0.05; o.x0 = -0.5; o.pitch = 0.25; o.l0 = 0.8; o.k0 = -0.7; rate = 30; }
+    if (holding && p.fakeT < 0.42) { // pump fake: big wind-up, sharp jab, disc stays in the hand
+      const jab = p.fakeT > 0.14; o.twist = jab ? -0.55 : 1.25; o.x0 = jab ? -0.35 : 1.1; o.a0 = 1.45; o.f0 = jab ? 0.05 : 0.6; o.pitch = 0.34; o.l0 = 1; o.k0 = -0.9; o.y = 0.72; rate = 30;
+    }
     if (g.phase === 'goal' && p.st === 'run') {
       if (p.team === g.scorer) { o.a0 = 2.9 + Math.sin(time * 14 + p.id) * 0.25; o.a1 = 2.9 - Math.sin(time * 14 + p.id) * 0.25; o.f0 = o.f1 = 0.15; o.head = 0.2; o.o0 = o.o1 = 0.4; }
       else if (k < 0.2) { o.pitch = 0.45; o.a0 = o.a1 = 0.55; o.head = -0.4; }
