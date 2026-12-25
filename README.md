@@ -13,6 +13,7 @@ Needs Node 20+ and nothing else: no install, no build step. Three.js and the fon
 
 The repository can be served as it is by GitHub Pages: Settings > Pages > Deploy from a branch, folder `/ (root)`.
 `.nojekyll` tells Pages to serve the files untouched. Every push to the chosen branch updates the site.
+Run `npm run stamp` before committing changes to `src/`, so browsers fetch the new files (a test checks this).
 
 ## Controls
 
