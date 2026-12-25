@@ -2,6 +2,7 @@ import { Game, F, STALL_MAX } from './sim.js';
 import { View, TEAMS, PCOL } from './render.js';
 import * as In from './input.js';
 import * as Au from './audio.js';
+import { buildTouch, resetTouch, labelTouch, isTouch } from './touch.js';
 
 const $ = (q) => document.querySelector(q);
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -14,7 +15,7 @@ try { view = new View($('#view')); } catch (e) { $('#fail').hidden = false; thro
 
 const saved = (() => { try { return JSON.parse(localStorage.getItem('dts')) || {}; } catch { return {}; } })();
 const opts = { size: 3, target: 5, level: 'normal', ...saved.opts };
-const lanes = { kb1: 0, kb2: -1, ...saved.lanes }; // device -> team, or -1 for not playing
+const lanes = { kb1: In.touchFirst ? -1 : 0, kb2: -1, touch1: In.touchFirst ? 0 : -1, touch2: -1, ...saved.lanes }; // device -> team, or -1 for not playing
 const save = () => { try { localStorage.setItem('dts', JSON.stringify({ opts, lanes })); } catch { /* private mode */ } };
 const OPT = {
   size: ['Players per team', [[3, '3'], [4, '4'], [5, '5']]],
@@ -38,8 +39,8 @@ $('#lanes').onclick = (e) => { const k = e.target.dataset.k; if (!k) return; con
 $('#opts').onclick = (e) => { const o = e.target.dataset.o; if (!o) return; const [k, v] = o.split('|'); opts[k] = k === 'level' ? v : +v; Au.initAudio(); Au.sfx.ui(); save(); drawOpts(); };
 
 function drawKeys() {
-  const L = ['kb1', 'kb2', 'pad0'].map((d) => In.labelsFor(d)), row = (n, k) => `<tr><th>${n}</th>${L.map((l) => `<td><kbd>${l[k]}</kbd></td>`).join('')}</tr>`;
-  $('#keys').innerHTML = '<tr><th></th><th>Keyboard left</th><th>Keyboard right</th><th>Gamepad</th></tr>' + row('Run / aim', 'move') + row('Throw / switch player', 'throw') + row('Jump / high throw', 'jump') + row('Dive / fake', 'dive');
+  const D = [...In.devices().filter((d) => d !== 'touch2' && !d.startsWith('pad')), 'pad0'], L = D.map((d) => In.labelsFor(d)), row = (n, k) => `<tr><th>${n}</th>${L.map((l) => `<td><kbd>${l[k]}</kbd></td>`).join('')}</tr>`;
+  $('#keys').innerHTML = `<tr><th></th>${D.map((d) => `<th>${d === 'pad0' ? 'Gamepad' : In.nameOf(d)}</th>`).join('')}</tr>` + row('Run / aim', 'move') + row('Throw / switch player', 'throw') + row('Jump / high throw', 'jump') + row('Dive / fake', 'dive');
 }
 
 /* ---------- flow ---------- */
@@ -49,25 +50,29 @@ const show = (id, on) => { $(id).hidden = !on; };
 
 function attract() {
   mode = 'menu'; In.state.playing = false; game = new Game({ size: 3, target: 99 }); view.setGame(game); Au.ambience(0);
-  for (const i of ['#hud', '#pause', '#end', '#sheet']) show(i, false);
+  for (const i of ['#hud', '#touch', '#pause', '#end', '#sheet']) show(i, false);
   $('#pop').className = ''; show('#menu', true); drawLanes(); drawOpts(); $('#play').focus();
 }
 function start() {
   const hs = In.devices().filter((d) => (lanes[d] ?? -1) >= 0); let slot = 0; const count = [0, 0], humans = [];
   for (const d of hs) if (count[lanes[d]] < opts.size && slot < 4) { count[lanes[d]]++; humans.push({ id: d, team: lanes[d], slot: slot++ }); }
-  if (!humans.length) { lanes.kb1 = 0; drawLanes(); humans.push({ id: 'kb1', team: 0, slot: 0 }); }
+  if (!humans.length) { const id = In.devices()[0]; lanes[id] = 0; drawLanes(); humans.push({ id, team: 0, slot: 0 }); }
   Au.initAudio(); document.activeElement?.blur();
   game = new Game({ ...opts, humans }); view.setGame(game); mode = 'play'; In.state.playing = true; hudKey = ''; hintKey = {};
   for (const i of ['#menu', '#pause', '#end', '#sheet']) show(i, false); show('#hud', true);
   $('#hints').innerHTML = game.humans.map((h) => `<div class="hint" style="--c:${PCOL[h.slot]}"></div>`).join('');
+  const fingers = game.humans.filter((h) => isTouch(h.id)); buildTouch($('#touch'), fingers.map((h) => ({ id: h.id, color: PCOL[h.slot] }))); show('#touch', fingers.length > 0);
+  document.body.classList.toggle('fingers', fingers.length > 0);
   game.drain(); pullPop(); Au.sfx.whistle(); Au.ambience(0.12);
 }
 function pause(on) {
   if (mode !== (on ? 'play' : 'pause')) return;
+  resetTouch(); show('#touch', !on && game.humans.some((h) => isTouch(h.id)));
   mode = on ? 'pause' : 'play'; In.state.playing = !on; show('#pause', on); Au.ambience(on ? 0 : 0.12); if (on) $('#resume').focus(); else document.activeElement?.blur();
 }
-const how = (on) => { drawKeys(); show('#sheet', on); if (on) $('#closehow').focus(); };
+const how = (on) => { drawKeys(); show('#sheet', on); if (on) { $('#closehow').focus({ preventScroll: true }); $('#sheet').scrollTop = 0; } };
 const muteLabel = () => { $('#mute').textContent = Au.muted ? 'Sound is off' : 'Sound is on'; };
+$('#pausebtn').onclick = () => pause(true);
 $('#play').onclick = start; $('#again').onclick = start; $('#resume').onclick = () => pause(false); $('#quit').onclick = attract; $('#tomenu').onclick = attract;
 $('#how').onclick = $('#pausehow').onclick = () => how(true); $('#closehow').onclick = () => { how(false); (mode === 'menu' ? $('#how') : $('#pausehow')).focus(); };
 $('#mute').onclick = () => { Au.setMuted(!Au.muted); muteLabel(); }; muteLabel();
@@ -75,6 +80,7 @@ In.state.onKey = (e) => {
   if (e.code === 'Escape' || e.code === 'KeyP') { if (!$('#sheet').hidden) $('#closehow').click(); else if (mode === 'play') pause(true); else pause(false); }
 };
 addEventListener('blur', () => pause(true));
+document.addEventListener('contextmenu', (e) => { if (e.target.closest('#touch, #view')) e.preventDefault(); }); // long press
 document.addEventListener('visibilitychange', () => document.hidden && pause(true));
 
 // Gamepads can drive the menus too: stick sideways picks a team, A or Start begins.
@@ -132,7 +138,7 @@ function react(e) {
   }
 }
 function finish(team) {
-  mode = 'over'; In.state.playing = false; hype(1.6);
+  mode = 'over'; In.state.playing = false; resetTouch(); show('#touch', false); hype(1.6);
   $('#end h2').textContent = `${TEAMS[team].name} win`; const r = (n, k) => `<tr><td>${game.stats[0][k]}</td><th>${n}</th><td>${game.stats[1][k]}</td></tr>`;
   $('#end table').innerHTML = `<tr><th>${TEAMS[0].name}</th><th></th><th>${TEAMS[1].name}</th></tr><tr><td>${game.score[0]}</td><th>Points</th><td>${game.score[1]}</td></tr>` + r('Layouts', 'layouts') + r('Passes caught', 'passes') + r('Blocks', 'blocks') + r('Turnovers', 'turnovers');
   // short delay so a button still held from the last play does not skip the result
@@ -157,6 +163,10 @@ function hud() {
     const p = game.players[h.pid], l = In.labelsFor(h.id), b = (q) => `<kbd>${l[q]}</kbd>`, hold = d.holder === p;
     const s = game.phase === 'pull' ? (hold ? 'pull' : 'wait') : hold ? (p.kind ? 'charge' : 'hold') : p.team === game.poss || (d.state === 'air' && d.thrTeam === p.team) ? 'off' : 'def';
     if (hintKey[i] === s) return; hintKey[i] = s;
+    if (isTouch(h.id)) { // the buttons label themselves; only the opening throw needs a word
+      labelTouch($('#touch'), game.humans.filter((q) => isTouch(q.id)).indexOf(h), hold);
+      const el = $('#hints').children[i]; el.hidden = s !== 'pull'; el.innerHTML = `<b>P${h.slot + 1}</b> Hold Throw, let go to pull`; return;
+    }
     $('#hints').children[i].innerHTML = `<b>P${h.slot + 1}</b> ` + { pull: `${b('move')} aim ${b('throw')} hold, let go to pull`, wait: 'Get ready to receive', charge: `Let go to throw, turn to bend it ${b('dive')} fake`, hold: `${b('move')} aim ${b('throw')} throw ${b('jump')} high throw`, off: `${b('move')} run ${b('jump')} jump ${b('dive')} dive`, def: `${b('move')} run ${b('jump')} jump ${b('dive')} dive ${b('throw')} switch` }[s];
   });
 }
@@ -172,13 +182,20 @@ function tick(dt) {
   if (w !== wiping) { wiping = w; $('#wipe').className = w ? 'on' : ''; }
   return sdt;
 }
+// If a device cannot keep up, trade sharpness, then shadows, for smoothness.
+let slowT = 0, frames = 0;
+function pace(raw) {
+  if (raw > 0.25) return; // tab was hidden
+  slowT += raw; if (++frames < 60) return;
+  if (slowT / frames > 1 / 42) view.cheaper(); slowT = frames = 0;
+}
 let last = performance.now();
 function frame(now) {
   requestAnimationFrame(frame);
-  const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
+  pace((now - last) / 1000); const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
   padMenu(); let s = 0; if (mode !== 'pause') { time += dt; s = tick(dt); }
   if (mode !== 'menu') hud();
-  view.update(game, s, time, { menu: mode === 'menu', calm });
+  view.update(game, s, time, { menu: mode === 'menu', calm, touch: mode !== 'menu' && !$('#touch').hidden });
 }
 attract(); requestAnimationFrame(frame);
 window.__dts = { get game() { return game; }, get mode() { return mode; }, view, F }; // handy in the console and for tests

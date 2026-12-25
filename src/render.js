@@ -207,18 +207,24 @@ const board = (text, bg, fg) => new T.MeshBasicMaterial({
 export class View {
   constructor(canvas) {
     const r = (this.r = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }));
-    r.setPixelRatio(Math.min(devicePixelRatio, 2)); r.shadowMap.enabled = true; r.shadowMap.type = T.PCFShadowMap;
+    const small = matchMedia('(pointer: coarse)').matches;
+    this.ratio = Math.min(devicePixelRatio, small ? 1.5 : 2); r.setPixelRatio(this.ratio); r.shadowMap.enabled = true; r.shadowMap.type = T.PCFShadowMap;
     const s = (this.scene = new T.Scene());
     s.background = canvasTex(8, 256, (c) => { const g = c.createLinearGradient(0, 0, 0, 256); g.addColorStop(0, '#2f8fd8'); g.addColorStop(0.6, '#9bdcf2'); g.addColorStop(1, '#ffeec2'); c.fillStyle = g; c.fillRect(0, 0, 8, 256); });
     s.fog = new T.Fog('#c9ebdf', 60, 150);
     this.cam = new T.PerspectiveCamera(30, 1, 1, 260); this.focus = { x: 0, z: 0, d: 40 };
     s.add(new T.HemisphereLight('#dff3ff', '#6d8a4a', 1.9));
-    const sun = (this.sun = new T.DirectionalLight('#ffe9bd', 2.5)); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+    const sun = (this.sun = new T.DirectionalLight('#ffe9bd', 2.5)); sun.castShadow = true; sun.shadow.mapSize.setScalar(small ? 1024 : 2048);
     Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 24, bottom: -24, near: 5, far: 90 }); sun.shadow.bias = -0.0008; sun.shadow.normalBias = 0.03;
     s.add(sun, sun.target);
     this.actors = []; this.hype = 0; this.shake = 0;
     this.buildPark(); this.buildFx();
     this.resize(); addEventListener('resize', () => this.resize());
+  }
+
+  cheaper() {
+    if (this.ratio > 0.8) { this.ratio = Math.max(0.75, this.ratio * 0.8); this.r.setPixelRatio(this.ratio); this.resize(); }
+    else this.sun.castShadow = false;
   }
 
   resize() { this.r.setSize(innerWidth, innerHeight, false); this.cam.aspect = innerWidth / innerHeight; this.cam.updateProjectionMatrix(); }
@@ -322,7 +328,7 @@ export class View {
     if (e.type === 'goal') { for (let i = 0; i < 6; i++) this.burst(p.x + rnd(-6, 6), 1, p.z + rnd(-5, 5), [TEAMS[e.team].color, TEAMS[e.team].trim, '#ffd23e'], 50, 12, 4, 1.4); this.shake = 0.35; }
   }
 
-  update(g, dt, time, { menu, calm }) {
+  update(g, dt, time, { menu, calm, touch }) {
     const d = g.disc, s = this.scene, o = this.tmp;
     this.actors.forEach((a, i) => a.pose(g.players[i], g, dt, time));
     this.zones.forEach((z, i) => z.material.color.set(TEAMS[g.dir[0] === (i ? -1 : 1) ? 0 : 1].color));
@@ -399,7 +405,7 @@ export class View {
     let dist = Math.max(33, half / (tan * this.cam.aspect)); if (g.phase === 'goal' && !calm) dist *= 0.82;
     if (menu) { tx = d.x * 0.85; dist = 38; }
     const kk = Math.min(1, dt * 2.6); f.x = lerp(f.x, Math.max(-24, Math.min(24, tx)), kk); f.d = lerp(f.d, Math.min(dist, 74), kk);
-    f.z = lerp(f.z, d.z * 0.12, kk);
+    f.z = lerp(f.z, d.z * (touch ? 0.32 : 0.12), kk);
     this.shake = Math.max(0, this.shake - dt * 1.2); const sh = calm ? 0 : this.shake * 0.5;
     const el = 0.56; this.cam.position.set(f.x + rnd(-sh, sh), Math.sin(el) * f.d + rnd(-sh, sh), Math.cos(el) * f.d + f.z);
     const off = menu && this.cam.aspect > 1.2 ? -f.d * 0.17 : 0; this.cam.position.x += off; this.cam.lookAt(f.x + off, 0.5, f.z - 1.2);

@@ -2,9 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Dive to Survive</title>
-<meta name="claude:search" content="A 3D cartoon ultimate frisbee game for one to four people sharing one screen, on keyboard and gamepads. Players throw curving discs, jump and dive for catches while a crowd cheers, and score in end zones. Arcade sports game, local multiplayer, couch co-op.">
+<meta name="claude:search" content="A 3D cartoon ultimate frisbee game for one to four people sharing one screen, on touch controls, keyboard and gamepads. Works on phones, tablets and computers. Players throw curving discs, jump and dive for catches while a crowd cheers, and score in end zones. Arcade sports game, local multiplayer, couch co-op.">
 <link rel="stylesheet" href="src/style.css">
 </head>
 <body>
@@ -16,8 +16,10 @@
     <div id="mid"><small></small><div id="stall"></div></div>
     <div class="team t1"><b>0</b><span></span><i>▶</i></div>
   </div>
+  <button id="pausebtn" aria-label="Pause"></button>
   <div id="hints"></div>
 </div>
+<div id="touch" hidden></div>
 <div id="pop" aria-live="polite"></div>
 
 <main id="menu">
@@ -25,6 +27,7 @@
   <p class="lead">Ultimate frisbee on one screen. Get horizontal, get loud.</p>
   <section id="lanes" aria-label="Who is playing"></section>
   <p class="note" id="padnote">Gamepads show up here once you press a button on them.</p>
+  <p class="note" id="turn">Turn your phone sideways to see more of the pitch.</p>
   <section class="opts" id="opts"></section>
   <div class="row"><button id="play" class="big">Play</button><button id="how">How to play</button></div>
 </main>

@@ -1,10 +1,16 @@
-// Maps keyboards halves and gamepads to one common shape: { mx, mz, ax, az, throw, jump, dive }.
+import { readTouch, isTouch } from './touch.js';
+
+// Maps keyboard halves, gamepads and on-screen controls to one common shape: { mx, mz, ax, az, throw, jump, dive }.
 const keys = new Set();
 export const KB = {
   kb1: { name: 'Keyboard left', up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD', throw: ['KeyF', 'Space'], jump: ['KeyG'], dive: ['KeyH'], label: { move: 'WASD', throw: 'F', jump: 'G', dive: 'H' } },
   kb2: { name: 'Keyboard right', up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', throw: ['Comma'], jump: ['Period'], dive: ['Slash'], label: { move: 'Arrows', throw: ',', jump: '.', dive: '/' } },
 };
 const PAD_LABEL = { move: 'Left stick', throw: 'A', jump: 'X', dive: 'B' };
+const TOUCH_LABEL = { move: 'Stick', throw: 'Throw', jump: 'Jump', dive: 'Dive' };
+export const touchFirst = matchMedia('(pointer: coarse)').matches; // phones and tablets
+const canTouch = touchFirst || navigator.maxTouchPoints > 0;
+let sawKeys = !touchFirst; // on a tablet, offer the keyboard once one is used
 const GAME = new Set(['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Slash', 'Comma', 'Period']);
 export const state = { playing: false, onKey: () => {} };
 
@@ -16,6 +22,7 @@ navigator.keyboard?.getLayoutMap?.().then((m) => {
 
 addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey) return;
+  if (/^(Key|Arrow)/.test(e.code)) sawKeys = true;
   if (state.playing && GAME.has(e.code)) e.preventDefault();
   if (!e.repeat) { keys.add(e.code); state.onKey(e); }
 });
@@ -23,11 +30,12 @@ addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
 
 export function pads() { try { return [...(navigator.getGamepads?.() || [])].filter((p) => p && p.connected); } catch { return []; } }
-export const labelsFor = (id) => KB[id]?.label || PAD_LABEL;
-export const nameOf = (id) => KB[id]?.name || `Gamepad ${+id.slice(3) + 1}`;
-export function devices() { return ['kb1', 'kb2', ...pads().map((p) => `pad${p.index}`)]; }
+export const labelsFor = (id) => KB[id]?.label || (isTouch(id) ? TOUCH_LABEL : PAD_LABEL);
+export const nameOf = (id) => KB[id]?.name || (isTouch(id) ? (id === 'touch1' ? 'Touch' : 'Touch 2') : null) || `Gamepad ${+id.slice(3) + 1}`;
+export function devices() { return [...(touchFirst ? ['touch1', 'touch2'] : []), ...(sawKeys ? ['kb1', 'kb2'] : []), ...(canTouch && !touchFirst ? ['touch1', 'touch2'] : []), ...pads().map((p) => `pad${p.index}`)]; }
 
 export function read(id) {
+  if (isTouch(id)) return readTouch(id);
   const k = KB[id], on = (c) => keys.has(c);
   if (k) return { mx: on(k.right) - on(k.left), mz: on(k.down) - on(k.up), throw: k.throw.some(on), jump: k.jump.some(on), dive: k.dive.some(on) };
   const p = pads().find((q) => `pad${q.index}` === id); if (!p) return {};

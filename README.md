@@ -18,6 +18,9 @@ Needs Node 20+ and nothing else: no install, no build step. Three.js and the fon
 | Jump / high throw | G | . | X |
 | Dive / fake a throw | H | / (the - key on German layouts) | B |
 
+On phones and tablets the controls are on screen: a stick on the left, Throw / Jump / Dive on the right. Two people can
+share the screen, half each: set "Touch 2" to a team in the menu. Sideways gives the best view.
+
 Esc pauses. Tap throw for a quick pass, hold it to set the power, and let go while still turning to bend the disc.
 
 ## Rules in this version
@@ -34,6 +37,7 @@ regulation (64 x 28 m) to suit 3v3 to 5v5. After a turnover in an end zone, play
 - `src/render.js`: Three.js scene, characters, crowd, camera.
 - `src/audio.js`: synthesised crowd and effects.
 - `src/input.js`: keyboard halves and gamepads.
+- `src/touch.js`: on-screen controls.
 - `src/main.js`: menus, HUD, game loop.
 
 Tuning knobs are at the top of `sim.js`: pitch size, run speed, difficulty levels, throw power.
