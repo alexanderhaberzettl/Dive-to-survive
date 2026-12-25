@@ -1,6 +1,6 @@
 // Playable lessons. Drill is the real game with a staged scene, so everything learnt here carries over.
 // Texts use {move} {throw} {switch} {jump} {high} {dive} {fake}; main.js fills in the player's own keys.
-import { Game, planThrow } from './sim.js';
+import { Game, planThrow, TAP } from './sim.js';
 
 const by = (ev, type) => ev.find((e) => e.type === type);
 const caught = (ev) => ev.find((e) => ['catch', 'sky', 'layoutCatch', 'goal'].includes(e.type) && e.p.team === 0);
@@ -25,10 +25,10 @@ export const LESSONS = [
     check: (g, ev) => (caught(ev) ? 'win' : lost(ev) && 'Missed. Point at your team-mate first, then tap.'),
   },
   {
-    title: 'Set the power', button: 'throw', text: 'Your team-mate is far away. Hold {throw} until the dots reach them, then let go.', at: { 0: [-9, 3], 1: [13, -3] }, holder: 0,
+    title: 'Set the power', button: 'throw', text: 'Your team-mate is far away. Point at them and hold {throw}: the target moves outwards. Let go when it turns green.', at: { 0: [-9, 3], 1: [13, -3] }, holder: 0,
     check: (g, ev) => {
-      if (caught(ev)) return g.last.held >= 0.17 ? 'win' : 'That was a quick tap. This time hold the button, then let go.';
-      if (lost(ev)) return g.last.charge > 0.5 ? 'Too far. Let go a little sooner.' : 'Too short. Hold a little longer.';
+      if (caught(ev)) return g.last.held >= TAP ? 'win' : 'That was a quick tap. This time hold the button, then let go.';
+      if (lost(ev)) return g.last.charge > 0.6 ? 'Too far. Let go as soon as the target turns green.' : 'Too short. Hold until the target turns green.';
     },
   },
   {

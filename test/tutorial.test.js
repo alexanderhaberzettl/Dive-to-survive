@@ -10,7 +10,7 @@ const tap = (t, a) => t > a && t < a + 0.08;
 const PUPIL = {
   Run: (g) => to(g, g.marker),
   'Quick pass': (g, t) => ({ ...mate(g), throw: tap(t, 0.5) }),
-  'Set the power': (g, t) => ({ ...mate(g), throw: t > 0.5 && t < 0.85 }),
+  'Set the power': (g, t) => ({ ...mate(g), throw: t > 0.5 && !(t > 0.8 && g.humanThrow(g.me()).lock) }),
   'High throw': (g, t) => ({ ...mate(g), jump: tap(t, 0.5) }),
   'Bend it': (g, t) => (t < 0.7 ? { mx: 1, throw: t > 0.3 } : { mz: 1, throw: t < 0.82 }),
   Fake: (g, t) => ({ ...(t > 0.7 ? mate(g) : { mx: 1 }), dive: tap(t, 0.4), throw: tap(t, 1.1) }),

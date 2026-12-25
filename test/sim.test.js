@@ -124,6 +124,16 @@ test('a high throw clears a defender standing right in front', () => {
   }
 });
 
+test('holding the throw gives a generous moment to let go, and any of it delivers the pass', () => {
+  const at = (secs) => {
+    const g = scene([A]); Object.assign(g.players[1], { x: 18, z: 0 }); g.players[0].aim = 0;
+    run(g, secs, { a: { throw: true } }); const lock = g.humanThrow(g.players[0]).lock;
+    return [lock, has(run(g, 4, { a: {} }, 'catch'), 'catch')];
+  };
+  const good = []; for (let s = 0.3; s < 2.4; s += 0.05) { const [lock, ok] = at(s); if (lock) { assert.ok(ok, `locked but missed at ${s.toFixed(2)} s`); good.push(s); } }
+  assert.ok(good.length * 0.05 > 0.7, `window only ${(good.length * 0.05).toFixed(2)} s`);
+});
+
 test('releasing while turning bends the disc', () => {
   const g = scene([{ id: 'a', team: 0, slot: 0 }]); g.players[0].aim = 0;
   run(g, 0.3, { a: { mx: 1, throw: true } }); run(g, 0.12, { a: { mz: 1, throw: true } }); run(g, 0.03, { a: { mz: 1 } });

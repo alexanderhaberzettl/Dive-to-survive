@@ -75,6 +75,15 @@ for (const [k, K] of Object.entries(KINDS)) {
     TABLE[k].push({ s, range: hit.x });
   }
 }
+// Speed that brings the disc down to chest height after this distance.
+function speedFor(kind, range) {
+  const T = TABLE[kind], i = T.findIndex((r) => r.range >= range); if (i < 0) return T.at(-1).s; if (!i) return T[0].s;
+  const a = T[i - 1], b = T[i]; return a.s + ((b.s - a.s) * (range - a.range)) / (b.range - a.range || 1);
+}
+// Holding the throw button: from near to far (m) in secs. TAP is the longest press that still counts as a tap.
+export const HOLD = { flat: { near: 5, far: 38, secs: 1.6 }, lob: { near: 5, far: 32, secs: 1.5 }, pull: { near: 30, far: 60, secs: 1.6 } };
+export const TAP = 0.2;
+const LOCK = 3.5; // how far off (m) the power may be and still reach the team-mate
 export const maxRange = (kind) => TABLE[kind].at(-1).range;
 
 // Work out the throw that puts the disc at (tx, tz).
@@ -180,22 +189,35 @@ export class Game {
 
   newPath() { const d = this.disc; d.path = pathOf(d, this.time); for (const p of this.players) p.ai.ic = null; }
 
-  // The throw a human would make right now (also used to draw the preview).
+  // The throw a human would make right now (also what the preview shows).
+  // Holding the button moves the landing spot outwards. When it reaches a team-mate the throw
+  // locks on: letting go anywhere in that window delivers the pass.
   humanThrow(p, pull = this.phase === 'pull') {
-    const kind = pull ? 'pull' : p.kind || 'flat', K = KINDS[kind];
-    const curve = clamp(p.swing * 0.32, -1, 1);
-    let ang = p.aim, to = null;
-    if (!pull && Math.abs(curve) < 0.25) {
-      // gentle aim assist towards a team-mate's running lane
-      let best = 0.2;
+    const kind = pull ? 'pull' : p.kind || 'flat', H = HOLD[kind], vy = KINDS[kind].vy;
+    const bend = clamp(p.swing * 0.32, -1, 1), curve = Math.abs(bend) < 0.3 ? 0 : bend;
+    const dist = H.near + (H.far - H.near) * Math.min(1, p.charge);
+    let ang = p.aim, to = null, mark = null;
+    if (!pull && !curve) {
+      let best = 0.24, s;
       for (const m of this.mates(p)) {
-        const s = this.lead(p, m, kind), diff = angDiff(s.ang, p.aim);
-        if (Math.abs(diff) < best) { best = Math.abs(diff); ang = p.aim + diff * 0.7; to = m; }
+        const l = this.lead(p, m, kind), diff = Math.abs(angDiff(l.ang, p.aim));
+        if (diff < best) { best = diff; s = l; to = m; }
+      }
+      if (s) {
+        mark = hyp(s.tx - p.x, s.tz - p.z);
+        if (Math.abs(dist - mark) < LOCK) return Object.assign(s, { lock: true, dist, mark });
+        ang += angDiff(s.ang, p.aim) * 0.7;
       }
     }
-    return { ang, speed: K.min + (K.max - K.min) * Math.min(1, p.charge), vy: K.vy, curve: Math.abs(curve) < 0.12 ? 0 : curve, kind, to };
+    return { ang, speed: speedFor(kind, dist + (kind === 'flat' ? 2 : 0)), vy, curve, kind, to, lock: false, dist, mark };
   }
-  preview(p) { const t = this.humanThrow(p); return pathOf(launch(p, t)); }
+  // Everything the display needs: the path as far as catching height, the landing spot and the power.
+  preview(p) {
+    const t = this.humanThrow(p), full = pathOf(launch(p, t)), H = HOLD[t.kind];
+    let n = full.findIndex((q) => hyp(q.x - p.x, q.z - p.z) >= t.dist || (q.t > 0.3 && q.y < 1)); if (n < 0) n = full.length - 1;
+    const pct = (d) => clamp((d - H.near) / (H.far - H.near), 0, 1);
+    return { path: full.slice(0, n + 1), spot: full[n], lock: t.lock, power: Math.min(1, p.charge), mark: t.mark === null ? null : pct(t.mark) };
+  }
 
   lead(p, m, kind, curve = 0) {
     let x = m.x, z = m.z, th;
@@ -228,9 +250,14 @@ export class Game {
     if (start) { p.kind = start; p.charge = 0; p.held = 0; }
     else if (p.kind) {
       const down = p.kind === 'flat' ? inp.throw : inp.jump;
-      if (down) { p.held += dt; p.charge = Math.min(1, p.held / (pull ? 1.1 : 0.85)); return; }
+      if (down) {
+        p.held += dt;
+        // the power lingers while it is right for a team-mate, so the moment is easy to hit
+        const t = this.humanThrow(p), slow = t.lock && Math.abs(t.dist - t.mark) < 2.5 ? 0.3 : 1;
+        p.charge = Math.min(1, p.charge + (dt * slow) / HOLD[t.kind].secs); return;
+      }
       let th;
-      if (p.held < 0.17 && !pull) {
+      if (p.held < TAP && !pull) {
         // tap: quick pass to the team-mate you are pointing at
         const c = this.mates(p).map((m) => this.lead(p, m, p.kind))
           .map((t) => [t, Math.abs(angDiff(t.ang, p.aim)) + hyp(t.tx - p.x, t.tz - p.z) * 0.008])

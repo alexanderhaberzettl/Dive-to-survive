@@ -308,6 +308,14 @@ export class View {
     this.trail = new T.Mesh(g, new T.MeshBasicMaterial({ vertexColors: true, transparent: true, side: T.DoubleSide, depthWrite: false })); this.trail.frustumCulled = false; s.add(this.trail);
     // aim preview dots, one set per human
     this.dots = PCOL.map((c) => { const m = new T.InstancedMesh(new T.SphereGeometry(0.13, 8, 6), new T.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.95 }), 26); m.frustumCulled = false; m.count = 0; s.add(m); return m; });
+    // landing target and power bar, one set per human
+    const flat = (color, o = {}) => new T.MeshBasicMaterial({ color, transparent: true, depthWrite: false, ...o });
+    this.aims = PCOL.map((c) => {
+      const spot = new T.Group(); spot.add(new T.Mesh(new T.RingGeometry(1.05, 1.35, 40).rotateX(-Math.PI / 2), flat(c)), new T.Mesh(new T.CircleGeometry(1.05, 40).rotateX(-Math.PI / 2), flat(c, { opacity: 0.3 })));
+      const bar = new T.Group(), box = (w, h, col, z) => { const m = new T.Mesh(new T.PlaneGeometry(w, h), flat(col, { depthTest: false, fog: false })); m.renderOrder = 10 + z; bar.add(m); return m; };
+      box(3.3, 0.62, INK, 0); box(3.06, 0.38, '#ffffff', 1); const zone = box(1, 0.38, '#7ddc5a', 2), fill = box(1, 0.38, c, 3), pin = box(0.12, 0.8, INK, 4);
+      spot.children.forEach((m) => (m.renderOrder = 3)); s.add(spot, bar); return { c, spot, bar, zone, fill, pin };
+    });
     // confetti and turf
     this.PN = 420; this.bits = []; this.bitM = new T.InstancedMesh(new T.BoxGeometry(0.2, 0.03, 0.13), toon('#ffffff', {}), this.PN); this.bitM.frustumCulled = false; this.bitM.setColorAt(0, new T.Color()); s.add(this.bitM);
     this.tmp = new T.Object3D();
@@ -366,15 +374,21 @@ export class View {
     P.needsUpdate = C.needsUpdate = true;
 
     // aim preview
-    this.dots.forEach((m) => (m.count = 0));
+    this.dots.forEach((m) => (m.count = 0)); this.aims.forEach((a) => (a.spot.visible = a.bar.visible = false)); let reachX = null;
     const h = d.state === 'held' && d.holder.human;
     if (h && !d.holder.pending && (g.phase === 'live' || g.phase === 'pull')) {
       const m = this.dots[h.slot], p = d.holder;
       if (p.kind) {
-        const path = g.preview(p); let c = 0;
+        const v = g.preview(p), path = v.path, a = this.aims[h.slot]; let c = 0; reachX = v.spot.x;
+        const col = v.lock ? '#7dff4f' : g.inBounds(v.spot.x, v.spot.z) ? a.c : '#ff4040';
+        a.spot.visible = true; a.spot.position.set(v.spot.x, 0.06, v.spot.z); a.spot.scale.setScalar(v.lock ? 1.25 + Math.sin(time * 14) * 0.1 : 1); a.spot.children.forEach((q) => q.material.color.set(col)); m.material.color.set(col);
+        a.bar.visible = p.held > 0.12; a.bar.position.set(p.x, 4.3, p.z); a.bar.quaternion.copy(this.cam.quaternion); a.fill.material.color.set(v.lock ? '#35c41f' : a.c);
+        a.fill.scale.x = Math.max(0.01, v.power * 3.06); a.fill.position.x = -1.53 + v.power * 1.53; a.pin.position.x = -1.53 + v.power * 3.06;
+        a.zone.visible = v.mark !== null; if (a.zone.visible) { const lo = Math.max(0, v.mark - 0.1), hi = Math.min(1, v.mark + 0.1); a.zone.scale.x = (hi - lo) * 3.06; a.zone.position.x = -1.53 + (lo + hi) * 1.53; }
         for (let i = 2; i < path.length && c < 26; i += 2) { const q = path[i]; o.position.set(q.x, Math.max(0.1, q.y), q.z); o.rotation.set(0, 0, 0); o.scale.setScalar(1.25 - c * 0.02); o.updateMatrix(); m.setMatrixAt(c++, o.matrix); }
         m.count = c;
       } else {
+        m.material.color.set(PCOL[h.slot]);
         for (let i = 0; i < 4; i++) { const r = 1.5 + i * 0.6; o.position.set(p.x + Math.cos(p.aim) * r, 0.12, p.z + Math.sin(p.aim) * r); o.rotation.set(0, 0, 0); o.scale.setScalar(1.3 - i * 0.22); o.updateMatrix(); m.setMatrixAt(i, o.matrix); }
         m.count = 4;
       }
@@ -405,12 +419,13 @@ export class View {
     // broadcast camera: follow the disc, but never lose a human player
     let x0 = d.x, x1 = d.x; const see = g.active ? g.players.filter((p) => g.active.has(p.id)) : g.phase === 'pull' ? g.players : g.players.filter((p) => p.human);
     if (d.state === 'air') { const e = d.path?.at(-1); if (e) { const x = Math.max(-F.L, Math.min(F.L, e.x)); x0 = Math.min(x0, x); x1 = Math.max(x1, x); } }
+    if (reachX !== null) { const x = Math.max(-F.L, Math.min(F.L, reachX)); x0 = Math.min(x0, x); x1 = Math.max(x1, x); } // keep the target in view
     for (const p of see) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); }
     let tx = (x0 + x1) / 2; if (d.holder && g.phase === 'live' && !g.active) tx += g.dir[d.holder.team] * 4;
     const half = Math.max(14, (x1 - x0) / 2 + 5), f = this.focus, tan = Math.tan((this.cam.fov * Math.PI) / 360);
     let dist = Math.max(33, half / (tan * this.cam.aspect)); if (g.phase === 'goal' && !calm) dist *= 0.82;
     if (menu) { tx = d.x * 0.85; dist = 38; }
-    const kk = Math.min(1, dt * 2.6); f.x = lerp(f.x, Math.max(-24, Math.min(24, tx)), kk); f.d = lerp(f.d, Math.min(dist, 74), kk);
+    const kk = Math.min(1, dt * 2.6); f.x = lerp(f.x, Math.max(-24, Math.min(24, tx)), kk); f.d = lerp(f.d, Math.min(dist, 94), kk);
     f.z = lerp(f.z, d.z * (touch ? 0.32 : 0.12), kk);
     this.shake = Math.max(0, this.shake - dt * 1.2); const sh = calm ? 0 : this.shake * 0.5;
     const el = 0.56; this.cam.position.set(f.x + rnd(-sh, sh), Math.sin(el) * f.d + rnd(-sh, sh), Math.cos(el) * f.d + f.z);
