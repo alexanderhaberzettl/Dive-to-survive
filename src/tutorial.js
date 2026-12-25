@@ -83,7 +83,7 @@ export const LESSONS = [
     check: (g, ev) => { const e = by(ev, 'turnover'); if (e) return e.team === 0 ? 'win' : 'Try that again.'; },
   },
   {
-    title: 'Score!', button: 'throw', text: 'Put it together: get a pass past the defender to your team-mate in the orange end zone.', at: { 0: [12, 0], 1: [25, 5], 3: [13.9, 0] }, holder: 0, ai: [3], zone: true,
+    title: 'Score!', button: 'throw', text: 'Put it together: get a pass past the defender to your team-mate in the blue end zone.', at: { 0: [12, 0], 1: [25, 5], 3: [13.9, 0] }, holder: 0, ai: [3], zone: true,
     setup: (g) => { guard(g, -0.45); },
     check: (g, ev) => (by(ev, 'goal') ? 'win' : (lost(ev) || caught(ev)) && 'Turnover. Fake, bend it or throw it high to get past the defender.'),
   },

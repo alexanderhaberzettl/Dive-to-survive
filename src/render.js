@@ -3,10 +3,10 @@ import * as T from '../vendor/three.module.js';
 import { F } from './sim.js';
 
 export const TEAMS = [
-  { name: 'Treasure Divers', color: '#ff6b2c', dark: '#8f2a0c', trim: '#fff1cf' },
-  { name: 'Flying Flamingos', color: '#3b5bff', dark: '#1a237a', trim: '#e9f0ff' },
+  { name: 'Treasure Divers', color: '#1398d6', dark: '#0b3f66', trim: '#fff1cf' },
+  { name: 'Flying Flamingos', color: '#ff4fa3', dark: '#8a1457', trim: '#fff0f7' },
 ];
-export const PCOL = ['#ffe14a', '#5cf2c8', '#ff7ad1', '#ffffff'];
+export const PCOL = ['#ffe14a', '#5cf2c8', '#ff8a2b', '#ffffff'];
 
 const lerp = (a, b, k) => a + (b - a) * k;
 const rnd = (a = 0, b = 1) => a + Math.random() * (b - a);
