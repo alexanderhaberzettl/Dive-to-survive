@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { Game, F, planThrow } from '../src/sim.js';
 
 const DT = 1 / 60;
+const A = { id: 'a', team: 0, slot: 0 }, B = { id: 'b', team: 1, slot: 1 };
 // A live game with everybody parked far away, player 0 (team 0, attacking +x) holding the disc.
 function scene(humans = []) {
   const g = new Game({ size: 3, target: 3, humans });
@@ -94,6 +95,12 @@ test('tapping throw passes to a team-mate and hands you the receiver', () => {
   assert.ok(has(run(g, 0.1, { a: {} }), 'throw')); assert.equal(g.players[1].human?.id, 'a'); assert.equal(g.players[0].human, null);
 });
 
+test('on very easy a quick pass gets past the defender in front of you', () => {
+  const g = scene([A]); g.level = 'veryeasy'; Object.assign(g.players[1], { x: 12, z: 0 }); Object.assign(g.players[3], { x: 1.9, z: 0 });
+  run(g, 0.1, { a: { mx: 1 } }); run(g, 0.05, { a: { mx: 1, throw: true } });
+  const ev = run(g, 3, { a: {} }, 'catch'); assert.ok(has(ev, 'catch') && !has(ev, 'block'));
+});
+
 test('releasing while turning bends the disc', () => {
   const g = scene([{ id: 'a', team: 0, slot: 0 }]); g.players[0].aim = 0;
   run(g, 0.3, { a: { mx: 1, throw: true } }); run(g, 0.12, { a: { mz: 1, throw: true } }); run(g, 0.03, { a: { mz: 1 } });
@@ -105,7 +112,6 @@ test('a layout scores if the hands come down in the end zone', () => {
   Object.assign(p, { x: F.G - 0.6, face: 0, st: 'slide' }); g.judge(p); assert.deepEqual(g.score, [1, 0]);
 });
 
-const A = { id: 'a', team: 0, slot: 0 }, B = { id: 'b', team: 1, slot: 1 };
 for (const [name, humans] of [['computer only', []], ['two button-mashers', [A, B]], ['two humans on one team', [A, { ...B, team: 0 }]]])
   test(`twenty minutes of play never breaks or hangs: ${name}`, () => {
     const g = new Game({ size: 3, target: 999, humans }), inp = {}; let since = 0, was = '';
@@ -120,6 +126,12 @@ for (const [name, humans] of [['computer only', []], ['two button-mashers', [A, 
       assert.equal(d.state === 'held', !!d.holder);
     }
   });
+
+test('very easy: strong team-mates and weak opponents, but level when humans face each other', () => {
+  const skills = (humans) => { const g = new Game({ level: 'veryeasy', humans }); return [g.skill(g.players[1]), g.skill(g.players[4])]; };
+  const [mate, foe] = skills([A]); assert.ok(mate.speed > foe.speed && mate.grab > foe.grab && mate.err < foe.err);
+  const [a, b] = skills([A, B]); assert.equal(a, b);
+});
 
 test('a computer match reaches the target score and ends', () => {
   const g = new Game({ size: 3, target: 3 }); for (let i = 0; g.phase !== 'over' && i < 60 * 1800; i++) g.step(DT);

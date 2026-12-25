@@ -20,7 +20,7 @@ const save = () => { try { localStorage.setItem('dts', JSON.stringify({ opts, la
 const OPT = {
   size: ['Players per team', [[3, '3'], [4, '4'], [5, '5']]],
   target: ['First to', [[3, '3'], [5, '5'], [7, '7'], [11, '11']]],
-  level: ['Computer players', [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']]],
+  level: ['Computer players', [['veryeasy', 'Very easy'], ['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']]],
 };
 
 function drawLanes() {

@@ -12,8 +12,13 @@ const hyp = Math.hypot;
 const rnd = (a = 0, b = 1) => a + Math.random() * (b - a);
 export const angDiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 
+// err: aim error, react: seconds before throwing, lag: how late they follow their opponent,
+// grab: extra reach on defence (m), rash: how badly they misjudge whether a pass is safe (m).
 export const LEVELS = {
-  easy: { err: 0.075, react: 0.95, speed: 0.86, dive: 0.3, lag: 0.4 },
+  veryeasy: { err: 0.12, react: 1.5, speed: 0.76, dive: 0.1, lag: 0.55, rash: 2.2, grab: -0.25, mark: 2.7 },
+  // the people on your side when you play on very easy
+  helper: { err: 0.015, react: 0.4, speed: 1.06, dive: 1, lag: 0.04, grab: 0.35 },
+  easy: { err: 0.085, react: 1.1, speed: 0.84, dive: 0.3, lag: 0.42, rash: 1.5, grab: -0.1 },
   normal: { err: 0.045, react: 0.6, speed: 0.94, dive: 0.6, lag: 0.22 },
   hard: { err: 0.02, react: 0.35, speed: 1, dive: 0.9, lag: 0.08 },
 };
@@ -113,8 +118,9 @@ export class Game {
   emit(type, data = {}) { this.events.push({ type, ...data }); }
   drain() { const e = this.events; this.events = []; return e; }
   skill(p) {
-    const vsHuman = this.humans.some((h) => h.team !== p.team);
-    return LEVELS[vsHuman ? this.level : 'normal'];
+    const foe = this.humans.some((h) => h.team !== p.team), mate = this.humans.some((h) => h.team === p.team), very = this.level === 'veryeasy';
+    if (foe) return LEVELS[mate && very ? 'easy' : this.level]; // humans on both sides: keep it even
+    return LEVELS[mate && very ? 'helper' : 'normal'];
   }
   mates(p) { return this.players.filter((q) => q.team === p.team && q !== p); }
   foes(p) { return this.players.filter((q) => q.team !== p.team); }
@@ -227,12 +233,19 @@ export class Game {
         const c = this.mates(p).map((m) => this.lead(p, m, p.kind))
           .map((t) => [t, Math.abs(angDiff(t.ang, p.aim)) + hyp(t.tx - p.x, t.tz - p.z) * 0.008])
           .sort((a, b) => a[1] - b[1])[0];
-        if (c && c[1] < 1.2) th = c[0];
+        if (c && c[1] < 1.2) th = this.level.endsWith('easy') ? this.around(p, c[0]) : c[0];
         else p.charge = 0.35;
       }
       if (pull) p.charge = Math.max(0.25, p.charge);
       this.release(p, th || this.humanThrow(p));
     }
+  }
+
+  // Easier levels: a quick pass finds its own way round, or over, the defender.
+  around(p, th) {
+    const ways = [[th.kind, 0, 0.5], ['flat', 0.6, 0], ['flat', -0.6, 0], ['flat', 1, 0], ['flat', -1, 0], ['lob', 0, 0]];
+    return ways.map(([kind, curve, bonus]) => { const t = this.lead(p, th.to, kind, curve); return [t, Math.min(1.5, this.safety(p, t)) + bonus]; })
+      .sort((a, b) => b[1] - a[1])[0][0];
   }
 
   /* ----- main step ----- */
@@ -419,6 +432,7 @@ export class Game {
     else if (p.st === 'dive' || (p.st === 'slide' && p.t < 0.12)) {
       x += Math.cos(p.face) * 1.05; z += Math.sin(p.face) * 1.05; r = def ? 1.05 : 1.2; lo = 0; hi = p.y + 1.5;
     } else return null;
+    if (def && !p.human && d.age >= 0.35) r += this.skill(p).grab || 0;
     const q = hyp(d.x - x, d.z - z);
     if (p.st === 'dive') p.diveMin = Math.min(p.diveMin, Math.max(0, q - r) + Math.max(0, d.y - hi));
     return q < r && d.y >= lo && d.y <= hi ? q / r : null;
@@ -639,7 +653,8 @@ export class Game {
       const base = s > 0 ? 0 : Math.PI, off = clamp(angDiff(m.aim, base), -1.1, 1.1);
       a.force ??= Math.random() < 0.5 ? 0.45 : -0.45;
       a.mk = (a.mk ?? a.force) + clamp(off * 0.75 + a.force * 0.4 - (a.mk ?? a.force), -0.03, 0.03) * (1 - sk.lag);
-      return this.go(p, cmd, m.x + Math.cos(base + a.mk) * 1.9, m.z + Math.sin(base + a.mk) * 1.9, 0.6);
+      const gap = sk.mark || 1.9; // how close to stand to the thrower
+      return this.go(p, cmd, m.x + Math.cos(base + a.mk) * gap, m.z + Math.sin(base + a.mk) * gap, 0.6);
     }
     const lag = sk.lag, mx = m.x - m.vx * lag + m.vx * 0.12, mz = m.z - m.vz * lag + m.vz * 0.12;
     const dx = d.x - mx, dz = d.z - mz, r = hyp(dx, dz) || 1, deep = mx * s > F.G ? 0.2 : 1.1;
@@ -674,7 +689,7 @@ export class Game {
       p.charge = Math.min(1, p.charge + dt * 4); p.aim += angDiff(a.th.ang, p.aim) * Math.min(1, dt * 14); p.face = p.aim;
       if ((a.wind -= dt) <= 0) {
         const th = this.lead(p, a.th.to, a.th.kind, a.th.curve); a.th = null;
-        if (this.stall < 8 && this.safety(p, th) < -0.35) { a.next = this.time + 0.1; return; } // lane closed: hold on to it
+        if (this.stall < 8 && !sk.rash && this.safety(p, th) < -0.35) { a.next = this.time + 0.1; return; } // lane closed: hold on to it
         th.ang += (rnd(-1, 1) + rnd(-1, 1)) * sk.err * (this.stall > 7 ? 1.6 : 1); th.speed *= 1 + rnd(-1, 1) * sk.err;
         this.release(p, th);
       }
@@ -690,7 +705,7 @@ export class Game {
       for (const [kind, curve] of [['flat', 0], ['flat', 0.6], ['flat', -0.6], ['lob', 0]]) {
         const th = this.lead(p, m, kind, curve), dist = hyp(th.tx - p.x, th.tz - p.z);
         if (dist < 3.5 || dist > 30) continue;
-        const gap = this.safety(p, th), prog = (th.tx - p.x) * s;
+        const gap = this.safety(p, th) + rnd(0, sk.rash || 0), prog = (th.tx - p.x) * s;
         let v = Math.min(gap, 1.5) * 1.3 + prog * 0.07 - dist * 0.03 - (kind === 'lob' ? 0.4 : 0);
         if (th.tx * s > F.G + 0.5 && gap > -0.8) v += 1.6;
         if (gap < -0.2) v -= this.stall > 7.5 ? 0.5 : 2.5;

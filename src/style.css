@@ -22,7 +22,7 @@ h1{margin:0;font-size:clamp(44px,8vh,72px);line-height:.92;color:var(--a);-webki
 .lane button:focus-visible,#menu button:focus-visible{outline-color:var(--ink)}
 .opts{display:grid;gap:8px}.opt{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .seg{display:flex;border:3px solid var(--ink);border-radius:12px;overflow:hidden}
-.seg button{border:0;border-radius:0;box-shadow:none;padding:4px 15px;font-size:16px}.seg button:active{transform:none}.seg button[aria-pressed=true]{background:var(--ink);color:#fff}
+.seg button{border:0;border-radius:0;box-shadow:none;padding:4px 15px;font-size:16px}.seg button:active{transform:none}.seg button{white-space:nowrap}.opt:last-child{flex-wrap:wrap}.opt:last-child .seg button{padding-inline:11px}.seg button[aria-pressed=true]{background:var(--ink);color:#fff}
 .row{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
 
 #score{position:fixed;top:calc(14px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:flex;align-items:stretch;border:4px solid var(--ink);border-radius:16px;overflow:hidden;background:var(--ink);color:#fff;font-size:21px;box-shadow:0 5px 0 #0003;white-space:nowrap}
@@ -63,5 +63,5 @@ button{touch-action:manipulation}canvas,#touch{touch-action:none;-webkit-user-se
 #sheet{z-index:6}
 @media(max-width:560px){#score{left:auto;right:calc(12px + env(safe-area-inset-right));transform:none}}
 /* phone held sideways: two columns so Play stays in view */
-@media(max-height:520px) and (min-width:560px){#menu{width:100%;border:0;display:grid;grid-template-columns:1fr 1fr;gap:8px 28px;align-content:safe center;padding-right:max(24px,env(safe-area-inset-right))}#menu>*{grid-column:1}h1{font-size:44px}.lead{display:none}#lanes{grid-row:2}#opts{grid-area:1/2/4/3;align-content:center}#menu .row{grid-column:1/3;justify-content:end}#homescreen{grid-column:1/3;margin:0;text-align:right}.lane{margin-top:5px}.big{padding:6px 28px}.card h2{font-size:30px}#score{font-size:17px}.team b{font-size:28px}#mid{padding:3px 10px}#pop{top:24%}}
+@media(max-height:520px) and (min-width:560px){#menu{width:100%;border:0;display:grid;grid-template-columns:1fr 1fr;gap:8px 28px;align-content:safe center;padding-right:max(24px,env(safe-area-inset-right))}#menu>*{grid-column:1}h1{font-size:44px}.lead{display:none}#lanes{grid-row:2}#opts{gap:5px;grid-area:1/2/4/3;align-content:center}#menu .row{grid-column:1/3;justify-content:end}#homescreen{grid-column:1/3;margin:0;text-align:right}.lane{margin-top:5px}.big{padding:6px 28px}.card h2{font-size:30px}#score{font-size:17px}.team b{font-size:28px}#mid{padding:3px 10px}#pop{top:24%}}
 @media(prefers-reduced-motion:reduce){#pop.go{animation-timing-function:linear}#wipe{transition:none}}
