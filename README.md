@@ -1,1 +1,39 @@
-# Dive-to-survive
+# Dive to Survive
+
+A 3D cartoon ultimate frisbee game for the browser. One to four people share one screen; the computer fills the other spots.
+
+## Run it
+
+    npm start        # then open http://localhost:8080
+    npm test         # rules, physics and long AI-match checks
+
+Needs Node 20+ and nothing else: no install, no build step. Three.js and the fonts are in `vendor/`.
+
+## Controls
+
+| | Keyboard left | Keyboard right | Gamepad |
+|---|---|---|---|
+| Run / aim | WASD | Arrows | Left stick |
+| Throw / switch player | F or Space | , | A |
+| Jump / high throw | G | . | X |
+| Dive / fake a throw | H | / (the - key on German layouts) | B |
+
+Esc pauses. Tap throw for a quick pass, hold it to set the power, and let go while still turning to bend the disc.
+
+## Rules in this version
+
+Pull, no running with the disc, ten-second stall (only while exactly one defender is within 3 m), turnover on a drop,
+block, stall or out of bounds, brick mark, end-zone goals, Callahans, and swapping ends after each point.
+
+Simplified or missing: contact fouls, picks and travel calls, substitutions, half-time. The pitch is smaller than
+regulation (64 x 28 m) to suit 3v3 to 5v5. After a turnover in an end zone, play restarts at the goal line.
+
+## Code
+
+- `src/sim.js`: rules, disc flight, movement, AI. No browser code, so tests run it in Node.
+- `src/render.js`: Three.js scene, characters, crowd, camera.
+- `src/audio.js`: synthesised crowd and effects.
+- `src/input.js`: keyboard halves and gamepads.
+- `src/main.js`: menus, HUD, game loop.
+
+Tuning knobs are at the top of `sim.js`: pitch size, run speed, difficulty levels, throw power.

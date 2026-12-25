@@ -1,0 +1,127 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Game, F, planThrow } from '../src/sim.js';
+
+const DT = 1 / 60;
+// A live game with everybody parked far away, player 0 (team 0, attacking +x) holding the disc.
+function scene(humans = []) {
+  const g = new Game({ size: 3, target: 3, humans });
+  g.dir = [1, -1]; g.phase = 'live'; g.poss = 0;
+  g.players.forEach((p, i) => Object.assign(p, { x: -30 + i, z: i % 2 ? 13 : -13, vx: 0, vz: 0 }));
+  Object.assign(g.players[0], { x: 0, z: 0 });
+  Object.assign(g.disc, { state: 'held', holder: g.players[0], pull: false, thrTeam: 0 });
+  g.aiMove = g.aiHold = () => {}; // rules only
+  g.drain(); return g;
+}
+function run(g, secs, inputs, until) {
+  const ev = [];
+  for (let t = 0; t < secs; t += DT) { g.step(DT, typeof inputs === 'function' ? inputs(t) : inputs); ev.push(...g.drain()); if (until && ev.some((e) => e.type === until)) break; }
+  return ev;
+}
+const has = (ev, type, f = () => true) => ev.some((e) => e.type === type && f(e));
+
+test('a completed pass keeps possession', () => {
+  const g = scene(); Object.assign(g.players[1], { x: 12, z: 0 });
+  g.release(g.players[0], planThrow(g.players[0], 12, 0));
+  assert.ok(has(run(g, 4, {}, 'catch'), 'catch'));
+  assert.equal(g.disc.holder, g.players[1]); assert.equal(g.poss, 0); assert.equal(g.stats[0].passes, 1);
+});
+
+test('a dropped disc is a turnover', () => {
+  const g = scene(); g.release(g.players[0], planThrow(g.players[0], 12, 0));
+  assert.ok(has(run(g, 5, {}), 'turnover', (e) => e.reason === 'down' && e.team === 1));
+});
+
+test('a disc landing out goes to the other team, on the line where it left', () => {
+  const g = scene(); g.release(g.players[0], planThrow(g.players[0], 0, 24));
+  assert.ok(has(run(g, 6, {}), 'turnover', (e) => e.reason === 'out' && e.team === 1));
+  assert.ok(Math.abs(g.disc.z) < F.W && g.disc.z > F.W - 1);
+});
+
+test('a catch that lands out of bounds does not count', () => {
+  const g = scene(); Object.assign(g.players[1], { x: 0, z: F.W + 0.4 });
+  g.release(g.players[0], planThrow(g.players[0], 0, F.W + 0.4));
+  assert.ok(has(run(g, 5, {}), 'turnover', (e) => e.reason === 'out')); assert.equal(g.poss, 1);
+});
+
+test('catching in the end zone scores, then teams swap ends and the scorers pull', () => {
+  const g = scene(); Object.assign(g.players[1], { x: F.G + 4, z: 0 });
+  g.release(g.players[0], planThrow(g.players[0], F.G + 4, 0));
+  assert.ok(has(run(g, 5, {}, 'goal'), 'goal', (e) => e.team === 0 && !e.callahan));
+  assert.deepEqual(g.score, [1, 0]);
+  run(g, 5, {}, 'pullSetup'); assert.equal(g.phase, 'pull'); assert.equal(g.pullTeam, 0); assert.deepEqual(g.dir, [-1, 1]);
+});
+
+test('intercepting in the end zone you attack is a Callahan goal', () => {
+  const g = scene(); g.players[0].x = -14; Object.assign(g.players[4], { x: -F.G - 3, z: 0 }); g.players[1].x = 10; g.players[2].x = 12;
+  g.release(g.players[0], planThrow(g.players[0], -F.G - 3, 0)); g.disc.vy = 1;
+  const real = g.reach.bind(g); g.reach = (p) => { const q = real(p); return q === null ? null : q * 0.1; }; // clean catch
+  assert.ok(has(run(g, 4, {}, 'goal'), 'goal', (e) => e.callahan && e.team === 1));
+});
+
+test('stall count reaches ten only while exactly one defender marks', () => {
+  const g = scene(); run(g, 3, {}); assert.equal(g.stall, 0);
+  Object.assign(g.players[3], { x: 2, z: 0 }); Object.assign(g.players[4], { x: -2, z: 0 });
+  run(g, 3, {}); assert.equal(g.stall, 0, 'double team');
+  g.players[4].x = -20;
+  assert.ok(has(run(g, 11, {}), 'turnover', (e) => e.reason === 'stall' && e.team === 1));
+});
+
+test('you cannot run with the disc', () => {
+  const g = scene([{ id: 'a', team: 0, slot: 0 }]);
+  run(g, 2, { a: { mx: 1, mz: 0 } }); assert.ok(Math.hypot(g.players[0].x, g.players[0].z) < 0.05);
+});
+
+test('running momentum cannot carry a catch over the goal line', () => {
+  const g = scene(); Object.assign(g.players[0], { x: F.G - 0.5, vx: 7.4 });
+  run(g, 1, {}); assert.ok(g.players[0].x <= F.G); assert.deepEqual(g.score, [0, 0]);
+});
+
+test('a dive reaches a disc that running does not, and is announced as a layout', () => {
+  const go = (dive) => {
+    const g = scene([{ id: 'a', team: 0, slot: 0 }]); const me = g.players[0], th = g.players[1];
+    Object.assign(me, { x: 0, z: 0, vx: 7.4, face: 0 }); Object.assign(th, { x: -30, z: 0 });
+    Object.assign(g.disc, { state: 'air', holder: null, thrower: th, thrTeam: 0, age: 1, x: 6.6, y: 1.45, z: 0, vx: 0, vz: 0, vy: 0, curve: 0, lastIn: { x: 0, z: 0 } });
+    g.newPath(); let first = true;
+    return run(g, 1.5, () => { const i = { a: { mx: 1, mz: 0, dive: dive && !first } }; first = false; return i; });
+  };
+  assert.ok(has(go(true), 'layoutCatch')); const ev = go(false); assert.ok(!has(ev, 'layoutCatch') && !has(ev, 'catch'));
+});
+
+test('tapping throw passes to a team-mate and hands you the receiver', () => {
+  const g = scene([{ id: 'a', team: 0, slot: 0 }]); Object.assign(g.players[1], { x: 12, z: 0 });
+  run(g, 0.1, { a: { mx: 1 } }); run(g, 0.05, { a: { mx: 1, throw: true } });
+  assert.ok(has(run(g, 0.1, { a: {} }), 'throw')); assert.equal(g.players[1].human?.id, 'a'); assert.equal(g.players[0].human, null);
+});
+
+test('releasing while turning bends the disc', () => {
+  const g = scene([{ id: 'a', team: 0, slot: 0 }]); g.players[0].aim = 0;
+  run(g, 0.3, { a: { mx: 1, throw: true } }); run(g, 0.12, { a: { mz: 1, throw: true } }); run(g, 0.03, { a: { mz: 1 } });
+  assert.equal(g.disc.state, 'air'); assert.ok(g.disc.curve > 0.3);
+});
+
+test('a layout scores if the hands come down in the end zone', () => {
+  const g = scene(), p = g.players[0];
+  Object.assign(p, { x: F.G - 0.6, face: 0, st: 'slide' }); g.judge(p); assert.deepEqual(g.score, [1, 0]);
+});
+
+const A = { id: 'a', team: 0, slot: 0 }, B = { id: 'b', team: 1, slot: 1 };
+for (const [name, humans] of [['computer only', []], ['two button-mashers', [A, B]], ['two humans on one team', [A, { ...B, team: 0 }]]])
+  test(`twenty minutes of play never breaks or hangs: ${name}`, () => {
+    const g = new Game({ size: 3, target: 999, humans }), inp = {}; let since = 0, was = '';
+    for (let i = 0; i < 60 * 1200; i++) {
+      if (i % 20 === 0) for (const h of humans) inp[h.id] = { mx: Math.random() * 2 - 1, mz: Math.random() * 2 - 1, throw: Math.random() < 0.4, jump: Math.random() < 0.1, dive: Math.random() < 0.08 };
+      g.step(DT, inp); g.drain();
+      const d = g.disc, now = [g.phase, d.state, d.holder?.id, d.flight].join();
+      if (now !== was) { was = now; since = i; }
+      assert.ok(i - since < 60 * 40, `nothing happened for 40 s: ${now}`);
+      assert.ok([d.x, d.y, d.z, ...g.players.flatMap((p) => [p.x, p.y, p.z])].every(Number.isFinite));
+      for (const h of g.humans) assert.equal(g.players[h.pid].human, h);
+      assert.equal(d.state === 'held', !!d.holder);
+    }
+  });
+
+test('a computer match reaches the target score and ends', () => {
+  const g = new Game({ size: 3, target: 3 }); for (let i = 0; g.phase !== 'over' && i < 60 * 1800; i++) g.step(DT);
+  assert.equal(g.phase, 'over'); assert.equal(Math.max(...g.score), 3);
+});

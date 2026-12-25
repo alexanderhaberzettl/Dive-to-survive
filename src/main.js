@@ -1,0 +1,184 @@
+import { Game, F, STALL_MAX } from './sim.js';
+import { View, TEAMS, PCOL } from './render.js';
+import * as In from './input.js';
+import * as Au from './audio.js';
+
+const $ = (q) => document.querySelector(q);
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+await Promise.race([document.fonts.load('40px "Lilita One"'), new Promise((r) => setTimeout(r, 1500))]).catch(() => {});
+
+let view;
+try { view = new View($('#view')); } catch (e) { $('#fail').hidden = false; throw e; }
+
+/* ---------- settings ---------- */
+
+const saved = (() => { try { return JSON.parse(localStorage.getItem('dts')) || {}; } catch { return {}; } })();
+const opts = { size: 3, target: 5, level: 'normal', ...saved.opts };
+const lanes = { kb1: 0, kb2: -1, ...saved.lanes }; // device -> team, or -1 for not playing
+const save = () => { try { localStorage.setItem('dts', JSON.stringify({ opts, lanes })); } catch { /* private mode */ } };
+const OPT = {
+  size: ['Players per team', [[3, '3'], [4, '4'], [5, '5']]],
+  target: ['First to', [[3, '3'], [5, '5'], [7, '7'], [11, '11']]],
+  level: ['Computer players', [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']]],
+};
+
+function drawLanes() {
+  const f = document.activeElement?.dataset?.k;
+  $('#lanes').innerHTML = `<div class="lane head"><span>${TEAMS[0].name}</span><span>Sitting out</span><span>${TEAMS[1].name}</span></div>` +
+    In.devices().map((d) => { const on = lanes[d] ?? -1; return `<div class="lane" role="group" aria-label="${In.nameOf(d)}">${[0, -1, 1].map((t, i) => `<button class="l${i}" data-k="${d}|${t}" aria-pressed="${on === t}">${on === t ? In.nameOf(d) : '·'}</button>`).join('')}</div>`; }).join('');
+  if (f) document.querySelector(`[data-k="${f}"]`)?.focus();
+  $('#padnote').hidden = In.pads().length > 0;
+}
+function drawOpts() {
+  const f = document.activeElement?.dataset?.o;
+  $('#opts').innerHTML = Object.entries(OPT).map(([k, [n, vs]]) => `<div class="opt"><span>${n}</span><div class="seg" role="group" aria-label="${n}">${vs.map(([v, l]) => `<button data-o="${k}|${v}" aria-pressed="${opts[k] === v}">${l}</button>`).join('')}</div></div>`).join('');
+  if (f) document.querySelector(`[data-o="${f}"]`)?.focus();
+}
+$('#lanes').onclick = (e) => { const k = e.target.dataset.k; if (!k) return; const [d, t] = k.split('|'); lanes[d] = +t; Au.initAudio(); Au.sfx.ui(); save(); drawLanes(); };
+$('#opts').onclick = (e) => { const o = e.target.dataset.o; if (!o) return; const [k, v] = o.split('|'); opts[k] = k === 'level' ? v : +v; Au.initAudio(); Au.sfx.ui(); save(); drawOpts(); };
+
+function drawKeys() {
+  const L = ['kb1', 'kb2', 'pad0'].map((d) => In.labelsFor(d)), row = (n, k) => `<tr><th>${n}</th>${L.map((l) => `<td><kbd>${l[k]}</kbd></td>`).join('')}</tr>`;
+  $('#keys').innerHTML = '<tr><th></th><th>Keyboard left</th><th>Keyboard right</th><th>Gamepad</th></tr>' + row('Run / aim', 'move') + row('Throw / switch player', 'throw') + row('Jump / high throw', 'jump') + row('Dive / fake', 'dive');
+}
+
+/* ---------- flow ---------- */
+
+let game, mode = 'menu', time = 0, slow = 0, wiping = false;
+const show = (id, on) => { $(id).hidden = !on; };
+
+function attract() {
+  mode = 'menu'; In.state.playing = false; game = new Game({ size: 3, target: 99 }); view.setGame(game); Au.ambience(0);
+  for (const i of ['#hud', '#pause', '#end', '#sheet']) show(i, false);
+  $('#pop').className = ''; show('#menu', true); drawLanes(); drawOpts(); $('#play').focus();
+}
+function start() {
+  const hs = In.devices().filter((d) => (lanes[d] ?? -1) >= 0); let slot = 0; const count = [0, 0], humans = [];
+  for (const d of hs) if (count[lanes[d]] < opts.size && slot < 4) { count[lanes[d]]++; humans.push({ id: d, team: lanes[d], slot: slot++ }); }
+  if (!humans.length) { lanes.kb1 = 0; drawLanes(); humans.push({ id: 'kb1', team: 0, slot: 0 }); }
+  Au.initAudio(); document.activeElement?.blur();
+  game = new Game({ ...opts, humans }); view.setGame(game); mode = 'play'; In.state.playing = true; hudKey = ''; hintKey = {};
+  for (const i of ['#menu', '#pause', '#end', '#sheet']) show(i, false); show('#hud', true);
+  $('#hints').innerHTML = game.humans.map((h) => `<div class="hint" style="--c:${PCOL[h.slot]}"></div>`).join('');
+  game.drain(); pullPop(); Au.sfx.whistle(); Au.ambience(0.12);
+}
+function pause(on) {
+  if (mode !== (on ? 'play' : 'pause')) return;
+  mode = on ? 'pause' : 'play'; In.state.playing = !on; show('#pause', on); Au.ambience(on ? 0 : 0.12); if (on) $('#resume').focus(); else document.activeElement?.blur();
+}
+const how = (on) => { drawKeys(); show('#sheet', on); if (on) $('#closehow').focus(); };
+const muteLabel = () => { $('#mute').textContent = Au.muted ? 'Sound is off' : 'Sound is on'; };
+$('#play').onclick = start; $('#again').onclick = start; $('#resume').onclick = () => pause(false); $('#quit').onclick = attract; $('#tomenu').onclick = attract;
+$('#how').onclick = $('#pausehow').onclick = () => how(true); $('#closehow').onclick = () => { how(false); (mode === 'menu' ? $('#how') : $('#pausehow')).focus(); };
+$('#mute').onclick = () => { Au.setMuted(!Au.muted); muteLabel(); }; muteLabel();
+In.state.onKey = (e) => {
+  if (e.code === 'Escape' || e.code === 'KeyP') { if (!$('#sheet').hidden) $('#closehow').click(); else if (mode === 'play') pause(true); else pause(false); }
+};
+addEventListener('blur', () => pause(true));
+document.addEventListener('visibilitychange', () => document.hidden && pause(true));
+
+// Gamepads can drive the menus too: stick sideways picks a team, A or Start begins.
+const padPrev = {}; let padList = '';
+function padMenu() {
+  const list = In.devices().join(); if (list !== padList) { padList = list; if (mode === 'menu') drawLanes(); }
+  for (const p of In.pads()) {
+    const id = `pad${p.index}`, i = In.read(id), q = padPrev[id] || {}, side = Math.abs(i.mx) > 0.6 ? Math.sign(i.mx) : 0;
+    const press = (k) => i[k] && !q[k];
+    if (mode === 'menu') {
+      if (!$('#sheet').hidden) { if (press('throw') || press('dive')) how(false); }
+      else {
+        if (side && side !== q.side) { const o = [0, -1, 1], n = Math.max(0, Math.min(2, o.indexOf(lanes[id] ?? -1) + side)); lanes[id] = o[n]; save(); drawLanes(); }
+        if (press('start') || press('throw')) { if ((lanes[id] ?? -1) < 0) { lanes[id] = 1; save(); drawLanes(); } else start(); }
+      }
+    } else if (mode === 'play') { if (press('start')) pause(true); }
+    else if (mode === 'pause') { if (press('start') || press('throw')) { if (!$('#sheet').hidden) how(false); else pause(false); } }
+    else if (mode === 'over' && !$('#end').hidden) { if (press('start') || press('throw')) start(); else if (press('dive')) attract(); }
+    padPrev[id] = { ...i, side };
+  }
+}
+
+/* ---------- reactions: words, crowd, sound ---------- */
+
+function pop(text, sub = '', color = '#fff', t = 1.5) {
+  const el = $('#pop'); el.innerHTML = text + (sub ? `<small>${sub}</small>` : ''); el.style.setProperty('--c', color); el.style.setProperty('--t', t + 's');
+  el.className = ''; void el.offsetWidth; el.className = 'go';
+}
+const pick = (a) => a[Math.floor(Math.random() * a.length)];
+const pullPop = () => pop('Pull!', `${TEAMS[game.pullTeam].name} throw it off`, TEAMS[game.pullTeam].color, 1.6);
+const hype = (k) => { view.hype = Math.max(view.hype, k); Au.cheer(Math.min(1, k)); };
+const WHY = { down: 'On the ground', out: 'Out of bounds', stall: 'Stalled out', interception: 'Intercepted' };
+
+function react(e) {
+  view.event(e); const live = mode === 'play' || mode === 'over', c = e.p && TEAMS[e.p.team].color;
+  if (!live) { if (e.type === 'goal' || e.type.startsWith('layout')) view.hype = 1; return; }
+  switch (e.type) {
+    case 'throw': Au.sfx.throw(e.speed); break;
+    case 'jump': Au.sfx.jump(); break;
+    case 'dive': Au.sfx.dive(); break;
+    case 'thud': Au.sfx.thud(); break;
+    case 'catch': Au.sfx.catch(); break;
+    case 'stall': if (e.n >= 5) Au.sfx.tick(e.n); break;
+    case 'pullSetup': pullPop(); Au.sfx.whistle(); break;
+    // the point of the game: leave your feet and the park goes wild
+    case 'layoutCatch': Au.sfx.catch(); hype(e.high ? 1.5 : 1.25); slow = calm ? 0 : 0.5; pop(e.high ? 'Superman!' : pick(['Layout!', 'Full extension!', 'What a grab!']), 'Diving catch', c, 1.7); break;
+    case 'layoutD': Au.sfx.block(); hype(e.high ? 1.4 : 1.15); slow = calm ? 0 : 0.4; pop(pick(['Layout D!', 'Denied!', 'Horizontal!']), e.caught ? 'Diving interception' : 'Diving block', c, 1.6); break;
+    case 'diveMiss': view.hype = Math.max(view.hype, 0.55); Au.groan(0.9); break;
+    case 'sky': Au.sfx.catch(); hype(0.6); pop('Skyed!', '', c, 1); break;
+    case 'block': Au.sfx.block(); hype(0.4); break;
+    case 'interception': Au.sfx.catch(); hype(0.5); break;
+    case 'turnover': if (e.reason === 'brick') pop('Brick', 'Pull went out: start from the mark', '#fff', 1.4); else { pop('Turnover', `${WHY[e.reason]}: ${TEAMS[e.team].name} disc`, TEAMS[e.team].color, 1.4); if (e.reason !== 'interception') Au.groan(0.5); } break;
+    case 'goal': hype(1.6); Au.sfx.horn(); pop(e.callahan ? 'Callahan!' : e.p.diveHit && /dive|slide/.test(e.p.st) ? 'Layout goal!' : 'Goal!', `${TEAMS[0].name} ${game.score[0]} – ${game.score[1]} ${TEAMS[1].name}`, TEAMS[e.team].color, 3); break;
+    case 'over': finish(e.team); break;
+  }
+}
+function finish(team) {
+  mode = 'over'; In.state.playing = false; hype(1.6);
+  $('#end h2').textContent = `${TEAMS[team].name} win`; const r = (n, k) => `<tr><td>${game.stats[0][k]}</td><th>${n}</th><td>${game.stats[1][k]}</td></tr>`;
+  $('#end table').innerHTML = `<tr><th>${TEAMS[0].name}</th><th></th><th>${TEAMS[1].name}</th></tr><tr><td>${game.score[0]}</td><th>Points</th><td>${game.score[1]}</td></tr>` + r('Layouts', 'layouts') + r('Passes caught', 'passes') + r('Blocks', 'blocks') + r('Turnovers', 'turnovers');
+  // short delay so a button still held from the last play does not skip the result
+  setTimeout(() => { if (mode === 'over') { show('#end', true); $('#again').focus(); } }, 900);
+}
+
+/* ---------- HUD ---------- */
+
+let hudKey = '', hintKey = {};
+$('#stall').innerHTML = '<i></i>'.repeat(STALL_MAX);
+document.querySelectorAll('.team span').forEach((s, i) => (s.textContent = TEAMS[i].name));
+function hud() {
+  const n = Math.floor(game.stall), d = game.disc, k = [game.score, game.dir, n, game.poss, game.phase, game.marked].join();
+  if (k !== hudKey) {
+    hudKey = k;
+    document.querySelectorAll('.team b').forEach((b, i) => (b.textContent = game.score[i]));
+    document.querySelectorAll('.team i').forEach((a, i) => (a.textContent = game.dir[i] > 0 ? '▶' : '◀'));
+    document.querySelectorAll('#stall i').forEach((q, i) => (q.className = i < n ? 'on' : '')); $('#stall').className = n >= 7 ? 'hot' : '';
+    $('#mid small').textContent = game.phase === 'pull' ? 'Pull' : game.phase === 'live' ? (n ? `Stalling ${n}` : 'Stall count') : `First to ${game.target}`;
+  }
+  game.humans.forEach((h, i) => {
+    const p = game.players[h.pid], l = In.labelsFor(h.id), b = (q) => `<kbd>${l[q]}</kbd>`, hold = d.holder === p;
+    const s = game.phase === 'pull' ? (hold ? 'pull' : 'wait') : hold ? (p.kind ? 'charge' : 'hold') : p.team === game.poss || (d.state === 'air' && d.thrTeam === p.team) ? 'off' : 'def';
+    if (hintKey[i] === s) return; hintKey[i] = s;
+    $('#hints').children[i].innerHTML = `<b>P${h.slot + 1}</b> ` + { pull: `${b('move')} aim ${b('throw')} hold, let go to pull`, wait: 'Get ready to receive', charge: `Let go to throw, turn to bend it ${b('dive')} fake`, hold: `${b('move')} aim ${b('throw')} throw ${b('jump')} high throw`, off: `${b('move')} run ${b('jump')} jump ${b('dive')} dive`, def: `${b('move')} run ${b('jump')} jump ${b('dive')} dive ${b('throw')} switch` }[s];
+  });
+}
+
+/* ---------- loop ---------- */
+
+function tick(dt) {
+  slow = Math.max(0, slow - dt); const sdt = dt * (slow > 0 ? 0.35 : 1), n = Math.max(1, Math.ceil(sdt / (1 / 90)));
+  const inp = {}; if (mode === 'play') for (const h of game.humans) inp[h.id] = In.read(h.id);
+  for (let i = 0; i < n; i++) game.step(sdt / n, inp);
+  for (const e of game.drain()) react(e);
+  const w = game.phase === 'goal' && game.phaseT > 3.8 && Math.max(...game.score) < game.target && mode !== 'menu';
+  if (w !== wiping) { wiping = w; $('#wipe').className = w ? 'on' : ''; }
+  return sdt;
+}
+let last = performance.now();
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
+  padMenu(); let s = 0; if (mode !== 'pause') { time += dt; s = tick(dt); }
+  if (mode !== 'menu') hud();
+  view.update(game, s, time, { menu: mode === 'menu', calm });
+}
+attract(); requestAnimationFrame(frame);
+window.__dts = { get game() { return game; }, get mode() { return mode; }, view, F }; // handy in the console and for tests
