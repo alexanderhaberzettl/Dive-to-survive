@@ -9,6 +9,15 @@ const $ = (q) => document.querySelector(q);
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 await Promise.race([document.fonts.load('40px "Lilita One"'), new Promise((r) => setTimeout(r, 1500))]).catch(() => {});
 
+// Opened from the iPhone Home Screen, iOS can report a page height that is short by the status bar.
+function fitScreen() {
+  const a = Math.min(screen.width, screen.height), b = Math.max(screen.width, screen.height), full = innerWidth > innerHeight ? a : b;
+  const short = navigator.standalone && full > innerHeight && full - innerHeight < 120;
+  document.documentElement.style.setProperty('--h', short ? `${full}px` : '100%');
+}
+fitScreen();
+for (const t of ['resize', 'orientationchange', 'pageshow']) addEventListener(t, () => { fitScreen(); setTimeout(fitScreen, 400); });
+
 let view;
 try { view = new View($('#view')); } catch (e) { $('#fail').hidden = false; throw e; }
 
@@ -50,11 +59,12 @@ let game, drill = null, mode = 'menu', time = 0, slow = 0, wiping = false;
 const show = (id, on) => { $(id).hidden = !on; };
 
 function attract() {
-  setDrill(null); mode = 'menu'; In.state.playing = false; game = new Game({ size: 3, target: 99 }); view.setGame(game); Au.ambience(0);
+  fitScreen(); inMenu(true); setDrill(null); mode = 'menu'; In.state.playing = false; game = new Game({ size: 3, target: 99 }); view.setGame(game); Au.ambience(0);
   for (const i of ['#hud', '#touch', '#pause', '#end', '#ready', '#sheet']) show(i, false);
   $('#pop').className = ''; show('#menu', true); drawLanes(); drawOpts(); $('#play').focus({ preventScroll: true }); $('#menu').scrollTop = 0;
 }
 function setDrill(d) { drill = d; document.body.classList.toggle('drill', !!d); show('#coach', !!d); }
+const inMenu = (on) => document.documentElement.classList.toggle('inmenu', on);
 function start() {
   const hs = In.devices().filter((d) => (lanes[d] ?? -1) >= 0); let slot = 0; const count = [0, 0], humans = [];
   for (const d of hs) if (count[lanes[d]] < opts.size && slot < 4) { count[lanes[d]]++; humans.push({ id: d, team: lanes[d], slot: slot++ }); }
@@ -67,7 +77,7 @@ function learn(id) {
 }
 function begin(g, d = null) {
   Au.initAudio(); document.activeElement?.blur();
-  game = g; setDrill(d); view.setGame(game); slow = 0; $('#pop').className = ''; mode = 'play'; In.state.playing = true; hudKey = ''; hintKey = {};
+  inMenu(false); game = g; setDrill(d); view.setGame(game); slow = 0; $('#pop').className = ''; mode = 'play'; In.state.playing = true; hudKey = ''; hintKey = {};
   for (const i of ['#menu', '#pause', '#end', '#ready', '#sheet']) show(i, false); show('#hud', true);
   $('#hints').innerHTML = game.humans.map((h) => `<div class="hint" style="--c:${PCOL[h.slot]}"></div>`).join('');
   const fingers = game.humans.filter((h) => isTouch(h.id)); buildTouch($('#touch'), fingers.map((h) => ({ id: h.id, color: PCOL[h.slot] }))); show('#touch', fingers.length > 0);

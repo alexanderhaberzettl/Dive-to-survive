@@ -222,7 +222,7 @@ export class View {
     s.add(sun, sun.target);
     this.actors = []; this.hype = 0; this.shake = 0;
     this.buildPark(); this.buildFx();
-    this.resize(); addEventListener('resize', () => this.resize());
+    this.resize(); new ResizeObserver(() => this.resize()).observe(canvas);
   }
 
   cheaper() {
@@ -230,7 +230,7 @@ export class View {
     else this.sun.castShadow = false;
   }
 
-  resize() { this.r.setSize(innerWidth, innerHeight, false); this.cam.aspect = innerWidth / innerHeight; this.cam.updateProjectionMatrix(); }
+  resize() { const c = this.r.domElement, w = c.clientWidth || innerWidth, h = c.clientHeight || innerHeight; this.r.setSize(w, h, false); this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); }
 
   buildPark() {
     const s = this.scene;
