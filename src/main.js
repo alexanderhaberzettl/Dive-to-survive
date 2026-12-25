@@ -24,7 +24,7 @@ try { view = new View($('#view')); } catch (e) { $('#fail').hidden = false; thro
 /* ---------- settings ---------- */
 
 const saved = (() => { try { return JSON.parse(localStorage.getItem('dts')) || {}; } catch { return {}; } })();
-const opts = { size: 3, target: 5, level: 'normal', ...saved.opts };
+const opts = { size: 3, target: 5, level: 'veryeasy', ...saved.opts };
 const lanes = { kb1: In.touchFirst ? -1 : 0, kb2: -1, touch1: In.touchFirst ? 0 : -1, touch2: -1, ...saved.lanes }; // device -> team, or -1 for not playing
 const save = () => { try { localStorage.setItem('dts', JSON.stringify({ opts, lanes })); } catch { /* private mode */ } };
 const OPT = {

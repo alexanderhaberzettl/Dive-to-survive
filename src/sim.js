@@ -18,8 +18,10 @@ export const LEVELS = {
   veryeasy: { bite: 1, err: 0.12, react: 1.5, speed: 0.76, dive: 0.1, lag: 0.55, rash: 2.2, grab: -0.25, mark: 2.7 },
   // the people on your side when you play on very easy
   helper: { bite: 0.3, err: 0.015, react: 0.4, speed: 1.06, dive: 1, lag: 0.04, grab: 0.35 },
+  // your side on the other levels, and matches between computers
+  mate: { bite: 0.65, err: 0.04, react: 0.6, speed: 0.95, dive: 0.7, lag: 0.2 },
   easy: { bite: 0.85, err: 0.085, react: 1.1, speed: 0.84, dive: 0.3, lag: 0.42, rash: 1.5, grab: -0.1 },
-  normal: { bite: 0.65, err: 0.045, react: 0.6, speed: 0.94, dive: 0.6, lag: 0.22 },
+  normal: { bite: 0.65, err: 0.065, react: 0.85, speed: 0.9, dive: 0.5, lag: 0.3, rash: 0.9 },
   hard: { bite: 0.4, err: 0.02, react: 0.35, speed: 1, dive: 0.9, lag: 0.08 },
 };
 
@@ -120,7 +122,7 @@ export class Game {
   skill(p) {
     const foe = this.humans.some((h) => h.team !== p.team), mate = this.humans.some((h) => h.team === p.team), very = this.level === 'veryeasy';
     if (foe) return LEVELS[mate && very ? 'easy' : this.level]; // humans on both sides: keep it even
-    return LEVELS[mate && very ? 'helper' : 'normal'];
+    return LEVELS[mate && very ? 'helper' : 'mate'];
   }
   mates(p) { return this.players.filter((q) => q.team === p.team && q !== p); }
   foes(p) { return this.players.filter((q) => q.team !== p.team); }
@@ -605,7 +607,9 @@ export class Game {
     }
     if (p === d.thrower && !d.tipped) return;
     const manFirst = !off && p.man && this.intercept(p.man).slack > -0.3;
-    if (!(first || ic.slack > 0 || (manFirst && ic.slack > -1.2))) return off ? this.aiCut(p, cmd) : this.aiDefend(p, cmd);
+    // Only the best placed go for it (plus the receiver's own defender); the rest keep their own space.
+    const ahead = mates.filter((m) => !m.human && m !== d.thrower && this.intercept(m).slack > ic.slack).length;
+    if (!(first || (ic.slack > 0 && !ahead) || (manFirst && ic.slack > -1.2))) return off ? this.aiCut(p, cmd) : this.aiDefend(p, cmd);
     this.go(p, cmd, ic.x, ic.z, 0.5);
 
     if (d.age < 0.3 && !off) return; // nobody reacts instantly
@@ -631,14 +635,17 @@ export class Game {
     if (a.tx === undefined || this.time > a.until || (far && this.time > a.until - 0.6)) {
       const foes = this.foes(p), mates = this.mates(p).filter((m) => m !== d.holder);
       const reset = mates.every((m) => (m.x - p.x) * s >= 0); // the deepest player offers the easy pass back
+      // Each cutter works a lane of their own, some short and some deep.
+      const cutters = mates.concat(p).filter((m) => m !== d.thrower || !d.holder).sort((q, w) => q.id - w.id), k = Math.max(0, cutters.indexOf(p)), n = cutters.length;
+      const lane = n > 1 ? (k / (n - 1) - 0.5) * 2 * (F.W - 4) : 0, depth = 9 + (k % 2) * 7, room = this.size > 3 ? 9.5 : 7, keep = this.size > 3 ? 0.16 : 0;
       let best = -1e9;
-      for (let i = 0; i < 14; i++) {
+      for (let i = 0; i < 18; i++) {
         const x = clamp(d.x + s * (reset ? rnd(-6, 5) : rnd(1, 19)), -F.L + 1.5, F.L - 1.5), z = rnd(-F.W + 1.5, F.W - 1.5);
         const dd = hyp(x - d.x, z - d.z);
         let v = Math.min(5, ...foes.map((f) => hyp(f.x + f.vx * 0.5 - x, f.z + f.vz * 0.5 - z))) * 0.7;
-        v += (x - d.x) * s * 0.07 - Math.abs(dd - (reset ? 7 : 12)) * 0.2 - (dd < 4 ? 4 : 0);
+        v += (x - d.x) * s * 0.07 - Math.abs(dd - (reset ? 7 : this.size > 3 ? depth : 12)) * 0.2 - Math.abs(z - lane) * keep - (dd < 4 ? 4 : 0);
         if (x * s > F.G + 1) v += 1.6;
-        for (const m of mates) { const mm = hyp((m.ai.tx ?? m.x) - x, (m.ai.tz ?? m.z) - z); if (mm < 7) v -= (7 - mm) * 0.6; }
+        for (const m of mates) { const mm = hyp((m.ai.tx ?? m.x) - x, (m.ai.tz ?? m.z) - z); if (mm < room) v -= (room - mm) * 0.6; }
         v -= hyp(x - p.x, z - p.z) * 0.06;
         if (v > best) { best = v; a.tx = x; a.tz = z; }
       }
