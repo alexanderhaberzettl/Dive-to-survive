@@ -60,12 +60,12 @@ test('intercepting in the end zone you attack is a Callahan goal', () => {
   assert.ok(has(run(g, 4, {}, 'goal'), 'goal', (e) => e.callahan && e.team === 1));
 });
 
-test('stall count reaches ten only while exactly one defender marks', () => {
+test('stall count runs out after seven seconds, and only while exactly one defender marks', () => {
   const g = scene(); run(g, 3, {}); assert.equal(g.stall, 0);
   Object.assign(g.players[3], { x: 2, z: 0 }); Object.assign(g.players[4], { x: -2, z: 0 });
   run(g, 3, {}); assert.equal(g.stall, 0, 'double team');
   g.players[4].x = -20;
-  assert.ok(has(run(g, 11, {}), 'turnover', (e) => e.reason === 'stall' && e.team === 1));
+  assert.ok(has(run(g, 7.2, {}), 'turnover', (e) => e.reason === 'stall' && e.team === 1));
 });
 
 test('you cannot run with the disc', () => {

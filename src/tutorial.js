@@ -1,6 +1,6 @@
 // Playable lessons. Drill is the real game with a staged scene, so everything learnt here carries over.
 // Texts use {move} {throw} {switch} {jump} {high} {dive} {fake}; main.js fills in the player's own keys.
-import { Game, planThrow, TAP } from './sim.js';
+import { STALL_MAX, Game, planThrow, TAP } from './sim.js';
 
 const by = (ev, type) => ev.find((e) => e.type === type);
 const caught = (ev) => ev.find((e) => ['catch', 'sky', 'layoutCatch', 'goal'].includes(e.type) && e.p.team === 0);
@@ -77,7 +77,7 @@ export const LESSONS = [
     check: (g, ev) => { if (ev.some((e) => e.type === 'switch' && e.p.id === 1)) return 'win'; },
   },
   {
-    title: 'Win it back', button: '', text: 'Stay inside the ring. When the count reaches 10, the thrower loses the disc.', at: { 0: [-6, 3], 3: [2, 0] }, holder: 3, stall: 4,
+    title: 'Win it back', button: '', text: `Stay inside the ring. When the count reaches ${STALL_MAX}, the thrower loses the disc.`, at: { 0: [-6, 3], 3: [2, 0] }, holder: 3, stall: 2,
     setup: (g) => { g.marker = { x: 2, z: 0, r: 3 }; },
     live: (g) => `Count: ${Math.floor(g.stall)}`,
     check: (g, ev) => { const e = by(ev, 'turnover'); if (e) return e.team === 0 ? 'win' : 'Try that again.'; },

@@ -5,7 +5,7 @@
 
 export const F = { L: 32, G: 22, W: 14, BRICK: 10 }; // half length, goal line, half width, brick distance
 const GRAV = 9.8, RUN = 7.4, ACC = 24, BODY_G = 15;
-export const STALL_MAX = 10, MARK_R = 3;
+export const STALL_MAX = 7, MARK_R = 3;
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const hyp = Math.hypot;
@@ -774,8 +774,8 @@ export class Game {
         const th = this.lead(p, a.th.to, a.th.kind, a.th.curve); a.th = null;
         // you moved into the way during the wind-up: pull it back
         if (mk && shut(th) > 0.55 && Math.random() < 0.2 + press * 0.2) { p.fakeT = 0; a.next = this.time + 0.35; return; }
-        if (this.stall < 8 && !sk.rash && this.safety(p, th) < -0.35) { a.next = this.time + 0.1; return; } // lane closed: hold on to it
-        th.ang += (rnd(-1, 1) + rnd(-1, 1)) * sk.err * (this.stall > 7 ? 1.6 : 1) * (1 + press); th.speed *= 1 + rnd(-1, 1) * sk.err;
+        if (this.stall < STALL_MAX - 2 && !sk.rash && this.safety(p, th) < -0.35) { a.next = this.time + 0.1; return; } // lane closed: hold on to it
+        th.ang += (rnd(-1, 1) + rnd(-1, 1)) * sk.err * (this.stall > STALL_MAX - 2.5 ? 1.6 : 1) * (1 + press); th.speed *= 1 + rnd(-1, 1) * sk.err;
         this.release(p, th);
       }
       return;
@@ -797,12 +797,12 @@ export class Game {
         const gap = this.safety(p, th) + rnd(0, sk.rash || 0), prog = (th.tx - p.x) * s;
         let v = Math.min(gap, 1.5) * 1.3 + prog * 0.07 - dist * 0.03 - (kind === 'lob' ? 0.4 : 0);
         if (th.tx * s > F.G + 0.5 && gap > -0.8) v += 1.6;
-        if (gap < -0.2) v -= this.stall > 7.5 ? 0.5 : 2.5;
+        if (gap < -0.2) v -= this.stall > STALL_MAX - 2.2 ? 0.5 : 2.5;
         v -= shut(th) * (kind === 'lob' ? 0.6 : 1) * (1 + press);
         if (v > bv) { bv = v; best = th; }
       }
     }
-    const hurry = Math.max(a.hold * 0.8 - 1, this.stall - 1) * 0.42;
+    const hurry = Math.max(a.hold * 0.8 - 1, (this.stall - 1) * 1.4) * 0.42;
     if (best && bv > 1.1 + press * 0.3 - hurry) { a.th = best; a.wind = 0.22; p.kind = 'flat'; }
   }
 

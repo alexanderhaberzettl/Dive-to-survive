@@ -188,7 +188,7 @@ function react(e) {
     case 'dive': Au.sfx.dive(); break;
     case 'thud': Au.sfx.thud(); break;
     case 'catch': Au.sfx.catch(); break;
-    case 'stall': if (e.n >= 5) Au.sfx.tick(e.n); break;
+    case 'stall': if (e.n >= STALL_MAX - 3) Au.sfx.tick(e.n); break;
     case 'pullSetup': pullPop(); Au.sfx.whistle(); break;
     // the point of the game: leave your feet and the park goes wild
     case 'layoutCatch': Au.sfx.catch(); hype(e.high ? 1.5 : 1.25); slow = calm ? 0 : 0.5; pop(e.high ? 'Superman!' : pick(['Layout!', 'Full extension!', 'What a grab!']), 'Diving catch', c, 1.7); break;
@@ -221,7 +221,7 @@ function hud() {
     hudKey = k;
     document.querySelectorAll('.team b').forEach((b, i) => (b.textContent = game.score[i]));
     document.querySelectorAll('.team i').forEach((a, i) => (a.textContent = game.dir[i] > 0 ? '▶' : '◀'));
-    document.querySelectorAll('#stall i').forEach((q, i) => (q.className = i < n ? 'on' : '')); $('#stall').className = n >= 7 ? 'hot' : '';
+    document.querySelectorAll('#stall i').forEach((q, i) => (q.className = i < n ? 'on' : '')); $('#stall').className = n >= STALL_MAX - 2 ? 'hot' : '';
     $('#mid small').textContent = game.phase === 'pull' ? 'Pull' : game.phase === 'live' ? (n ? `Stalling ${n}` : 'Stall count') : `First to ${game.target}`;
   }
   const lv = drill && document.getElementById('live'); if (lv) lv.textContent = drill.lesson.live(drill);

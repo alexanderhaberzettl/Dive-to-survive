@@ -32,7 +32,7 @@ Esc pauses. Tap throw for a quick pass, hold it to move the target out and let g
 
 ## Rules in this version
 
-Pull, no running with the disc, ten-second stall (only while exactly one defender is within 3 m), turnover on a drop,
+Pull, no running with the disc, seven-second stall (only while exactly one defender is within 3 m), turnover on a drop,
 block, stall or out of bounds, brick mark, end-zone goals, Callahans, and swapping ends after each point.
 
 Simplified or missing: contact fouls, picks and travel calls, substitutions, half-time. The pitch is smaller than
