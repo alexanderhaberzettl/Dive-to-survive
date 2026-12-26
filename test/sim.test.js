@@ -134,6 +134,21 @@ test('holding the throw gives a generous moment to let go, and any of it deliver
   assert.ok(good.length * 0.05 > 0.7, `window only ${(good.length * 0.05).toFixed(2)} s`);
 });
 
+test('good marking by a person makes a bot hold the disc much longer', () => {
+  const held = (dist) => {
+    let sum = 0;
+    for (let k = 0; k < 30; k++) {
+      const g = new Game({ level: 'easy', humans: [B] }); g.dir = [1, -1]; g.phase = 'live'; g.poss = 0; g.disc.pull = false;
+      g.players.forEach((p, i) => Object.assign(p, { x: [0, 9, -7, 1.6, 10, -8][i], z: [0, 6, -5, 0, 5, -4][i], human: null, ai: {} }));
+      const h = g.humans[0], me = g.players[3]; h.pid = 3; me.human = h; Object.assign(g.disc, { holder: g.players[0], thrTeam: 0 }); g.drain();
+      let t = 0; for (; t < 11; t += DT) { const p = g.players[0]; if (g.disc.holder !== p) break; if (dist) Object.assign(me, { x: p.x + Math.cos(p.aim) * dist, z: p.z + Math.sin(p.aim) * dist, vx: 0, vz: 0 }); else me.x = 25; g.step(DT, { b: {} }); }
+      sum += t;
+    }
+    return sum / 30;
+  };
+  const marked = held(1.6), alone = held(0); assert.ok(marked > alone * 2, `marked ${marked.toFixed(1)} s, alone ${alone.toFixed(1)} s`);
+});
+
 test('missing the moment is fine: the power comes back down and turns green again', () => {
   const g = scene([A]); Object.assign(g.players[1], { x: 14, z: 0 }); g.players[0].aim = 0; const seen = []; let top = 0;
   run(g, 7, () => { const p = g.players[0]; top = Math.max(top, p.charge); const l = p.kind && g.humanThrow(p).lock; if (seen.at(-1) !== !!l) seen.push(!!l); return { a: { throw: true } }; });

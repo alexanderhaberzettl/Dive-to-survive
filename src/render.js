@@ -138,6 +138,11 @@ class Actor {
     let rate = 16;
     if (k < 0.15) { o.y -= 0.05 + breathe * 0.012; o.l0 = 0.28; o.l1 = -0.12; o.k0 = -0.4; o.k1 = -0.3; }
     if (p.st === 'run' && !holding && k < 0.3 && g.phase === 'live' && p.team !== g.poss) { o.a0 = o.a1 = 0.5; o.o0 = o.o1 = 1.15; o.f0 = o.f1 = 0.4; o.y = 0.74; o.k0 = o.k1 = -0.8; o.l0 = o.l1 = 0.5; o.pitch = 0.2; }
+    const mark = p.st === 'run' && g.marking(p);
+    if (mark) { // wide stance, arms out, one hand high and one low, swapping
+      const w = Math.sin(time * 7.5 + p.id); o.a0 = o.a1 = 0.35; o.f0 = o.f1 = 0.12; o.o0 = 1.5 + w * 0.8; o.o1 = 1.5 - w * 0.8;
+      o.pitch = 0.12; o.twist = 0; o.head = 0; o.roll = w * 0.06; o.l0 = 0.45 + s * 0.3 * k; o.l1 = 0.45 - s * 0.3 * k; o.k0 = o.k1 = -0.85; o.w = 0.3; rate = 20;
+    }
     if (p.st === 'air') { o.a0 = 3; o.a1 = 2.7; o.f0 = o.f1 = 0.1; o.l0 = 0.5; o.l1 = -0.5; o.k0 = -1.1; o.k1 = -0.5; o.pitch = 0; o.head = 0.35; o.y = 0.92; rate = 22; }
     if (p.st === 'dive' || p.st === 'slide') {
       o.pitch = p.st === 'dive' ? 1.32 + Math.min(0.3, Math.max(-0.3, -p.vy * 0.07)) : 1.52;
@@ -159,16 +164,20 @@ class Actor {
       if (p.team === g.scorer) { o.a0 = 2.9 + Math.sin(time * 14 + p.id) * 0.25; o.a1 = 2.9 - Math.sin(time * 14 + p.id) * 0.25; o.f0 = o.f1 = 0.15; o.head = 0.2; o.o0 = o.o1 = 0.4; }
       else if (k < 0.2) { o.pitch = 0.45; o.a0 = o.a1 = 0.55; o.head = -0.4; }
     }
-    o.x0 ??= 0;
+    o.x0 ??= 0; o.w ??= 0;
     const m = Math.min(1, dt * rate);
     for (const q in o) J[q] = J[q] === undefined ? o[q] : lerp(J[q], o[q], m);
     this.root.position.set(p.x, p.y, p.z); this.root.rotation.y = -p.face;
     const lean = Math.max(-0.35, Math.min(0.35, (p.vx * Math.sin(p.face) - p.vz * Math.cos(p.face)) * -0.06));
-    this.body.position.y = J.y; this.body.rotation.set(lean, 0, -J.pitch);
+    this.body.rotation.set(lean + J.roll, 0, -J.pitch);
+    // stand on the grass, not in it: lift the body until the lower sole touches the ground
+    const sole = (hip, knee) => { const a = hip - J.pitch, b = a + knee; return -0.06 * Math.cos(J.pitch) - 0.36 * Math.cos(a) * Math.cos(J.w) + (0.06 * Math.sin(b) - 0.41 * Math.cos(b)) * Math.cos(J.w) - 0.125 - 0.09 * Math.abs(Math.sin(b)); };
+    const low = Math.min(sole(J.l0, J.k0), sole(J.l1, J.k1)), up = p.st === 'run' || p.st === 'getup' || p.st === 'air';
+    this.body.position.y = !up ? J.y : k < 0.15 || mark ? -low : Math.max(J.y, -low);
     this.chest.rotation.y = J.twist; this.head.rotation.set(0, -J.twist * 0.8, J.head);
     const [A, B] = this.arm, [L, R] = this.leg;
     A.a.rotation.set(-J.o0, J.x0, J.a0, 'YXZ'); B.a.rotation.set(J.o1, 0, J.a1, 'YXZ'); A.f.rotation.z = J.f0; B.f.rotation.z = J.f1;
-    L.l.rotation.z = J.l0; R.l.rotation.z = J.l1; L.k.rotation.z = J.k0; R.k.rotation.z = J.k1;
+    L.l.rotation.set(-J.w, 0, J.l0, 'XYZ'); R.l.rotation.set(J.w, 0, J.l1, 'XYZ'); L.k.rotation.z = J.k0; R.k.rotation.z = J.k1;
     if (this.tail) this.tail.rotation.z = -0.4 - k * 0.7 + s * 0.15;
 
     const h = p.human; this.ring.visible = this.arrow.visible = !!h;
@@ -406,12 +415,13 @@ export class View {
 
     // crowd
     this.hype = Math.max(0, this.hype - dt * 0.42); const H = Math.min(1, this.hype), cr = this.crowd;
+    this.beat = (this.beat || 0) + dt * (3.2 + H * 2.2); // added up step by step, so a changing mood never makes them race
     cr.seats.forEach(([x, y, z, rot, ph, sp, r], i) => {
-      const on = Math.max(0.05, Math.min(1, H * 1.6 - r * 0.6)), j = calm ? 0 : Math.abs(Math.sin(time * (3 + on * 6) * sp + ph)) * on * 0.7;
+      const on = Math.max(0.05, Math.min(1, H * 1.6 - r * 0.6)), j = calm ? 0 : Math.abs(Math.sin(this.beat * sp + ph)) * on * 0.6;
       o.rotation.set(0, rot, 0); o.scale.setScalar(1); o.position.set(x, y + 0.42 + j, z); o.updateMatrix(); cr.body.setMatrixAt(i, o.matrix);
       o.position.y += 0.66; o.updateMatrix(); cr.head.setMatrixAt(i, o.matrix);
       const up = on > 0.25 ? 1 : 0.001, cx = Math.cos(rot), sz = -Math.sin(rot);
-      for (const q of [-1, 1]) { o.position.set(x + cx * q * 0.27, y + 0.62 + j, z + sz * q * 0.27); o.rotation.set(0, rot, -q * (0.35 + Math.sin(time * 11 + ph) * 0.25)); o.scale.setScalar(up); o.updateMatrix(); cr.arms.setMatrixAt(i * 2 + (q > 0 ? 1 : 0), o.matrix); }
+      for (const q of [-1, 1]) { o.position.set(x + cx * q * 0.27, y + 0.62 + j, z + sz * q * 0.27); o.rotation.set(0, rot, -q * (0.35 + Math.sin(this.beat * 1.6 + ph) * 0.25)); o.scale.setScalar(up); o.updateMatrix(); cr.arms.setMatrixAt(i * 2 + (q > 0 ? 1 : 0), o.matrix); }
     });
     cr.body.instanceMatrix.needsUpdate = cr.head.instanceMatrix.needsUpdate = cr.arms.instanceMatrix.needsUpdate = true;
     this.clouds.forEach((c) => { c.position.x += dt * 0.5; if (c.position.x > 110) c.position.x = -110; });

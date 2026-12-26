@@ -13,16 +13,18 @@ const rnd = (a = 0, b = 1) => a + Math.random() * (b - a);
 export const angDiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 
 // err: aim error, react: seconds before throwing, lag: how late they follow their opponent,
+// nerve: how calm they stay while a person marks them (0 to 1),
+// freeze: how often they find no pass at all for as long as that person stays on them,
 // bite: how often a fake fools them, grab: extra reach on defence (m), rash: how badly they misjudge whether a pass is safe (m).
 export const LEVELS = {
-  veryeasy: { bite: 1, err: 0.12, react: 1.5, speed: 0.76, dive: 0.1, lag: 0.55, rash: 2.2, grab: -0.25, mark: 2.7 },
+  veryeasy: { nerve: 0, freeze: 0.38, bite: 1, err: 0.12, react: 1.5, speed: 0.76, dive: 0.1, lag: 0.55, rash: 2.2, grab: -0.25, mark: 2.7 },
   // the people on your side when you play on very easy
   helper: { bite: 0.3, err: 0.015, react: 0.4, speed: 1.06, dive: 1, lag: 0.04, grab: 0.35 },
   // your side on the other levels, and matches between computers
-  mate: { bite: 0.65, err: 0.04, react: 0.6, speed: 0.95, dive: 0.7, lag: 0.2 },
-  easy: { bite: 0.85, err: 0.085, react: 1.1, speed: 0.84, dive: 0.3, lag: 0.42, rash: 1.5, grab: -0.1 },
-  normal: { bite: 0.65, err: 0.065, react: 0.85, speed: 0.9, dive: 0.5, lag: 0.3, rash: 0.9 },
-  hard: { bite: 0.4, err: 0.02, react: 0.35, speed: 1, dive: 0.9, lag: 0.08 },
+  mate: { nerve: 0.5, freeze: 0.25, bite: 0.65, err: 0.04, react: 0.6, speed: 0.95, dive: 0.7, lag: 0.2 },
+  easy: { nerve: 0.2, freeze: 0.32, bite: 0.85, err: 0.085, react: 1.1, speed: 0.84, dive: 0.3, lag: 0.42, rash: 1.5, grab: -0.1 },
+  normal: { nerve: 0.45, freeze: 0.25, bite: 0.65, err: 0.065, react: 0.85, speed: 0.9, dive: 0.5, lag: 0.3, rash: 0.9 },
+  hard: { nerve: 0.75, freeze: 0.15, bite: 0.4, err: 0.02, react: 0.35, speed: 1, dive: 0.9, lag: 0.08 },
 };
 
 /* ---------- disc flight ---------- */
@@ -388,7 +390,8 @@ export class Game {
       const ex = tx - p.vx, ez = tz - p.vz, e = hyp(ex, ez), m = Math.min(e, acc * dt);
       if (e > 1e-6) { p.vx += (ex / e) * m; p.vz += (ez / e) * m; }
       const v = hyp(p.vx, p.vz);
-      if (!holding && v > 0.6) p.face += angDiff(Math.atan2(p.vz, p.vx), p.face) * Math.min(1, dt * 12);
+      if (!holding && this.marking(p)) p.face += angDiff(Math.atan2(d.z - p.z, d.x - p.x), p.face) * Math.min(1, dt * 12); // square up to the thrower
+      else if (!holding && v > 0.6) p.face += angDiff(Math.atan2(p.vz, p.vx), p.face) * Math.min(1, dt * 12);
       else if (!holding && this.phase === 'live') p.face += angDiff(Math.atan2(d.z - p.z, d.x - p.x), p.face) * Math.min(1, dt * 8);
       if (!holding && cmd.dive) this.startDive(p, cmd);
       else if (!holding && cmd.jump) { p.st = 'air'; p.t = 0; p.vy = 6.4; this.emit('jump', { p }); }
@@ -487,7 +490,7 @@ export class Game {
   reach(p) {
     const d = this.disc, def = p.team !== d.thrTeam;
     let x = p.x, z = p.z, r, lo, hi;
-    if (p.st === 'run') { r = def ? (d.age < 0.35 ? 0.55 : 0.75) : 1; lo = 0.05; hi = 2.3; }
+    if (p.st === 'run') { r = def ? (d.age < 0.35 ? (p.human ? 0.7 : 0.55) : 0.75) : 1; lo = 0.05; hi = 2.3; }
     else if (p.st === 'air') { r = def ? 0.95 : 1.1; lo = p.y + 0.5; hi = p.y + 2.6; }
     else if (p.st === 'dive' || (p.st === 'slide' && p.t < 0.12)) {
       x += Math.cos(p.face) * 1.05; z += Math.sin(p.face) * 1.05; r = def ? 1.05 : 1.2; lo = 0; hi = p.y + 1.5;
@@ -747,9 +750,19 @@ export class Game {
     return gap;
   }
 
+  // Is this player marking the thrower: close, on their feet, on the other team?
+  marking(q) {
+    const h = this.disc.holder;
+    return !!h && this.phase === 'live' && q.team !== h.team && (q.st === 'run' || q.st === 'air') && hyp(q.x - h.x, q.z - h.z) < MARK_R;
+  }
+
   aiHold(p, dt) {
     const a = p.ai, sk = this.skill(p), s = this.dir[p.team];
+    // A person in their face closes the lanes behind them and makes the bot hesitate.
+    const mk = this.foes(p).find((q) => q.human && this.marking(q) && hyp(q.x - p.x, q.z - p.z) < 2.6), press = mk ? 1 - (sk.nerve || 0) : 0;
+    const shut = (th) => (mk ? Math.max(0, 1 - Math.abs(angDiff(th.ang, Math.atan2(mk.z - p.z, mk.x - p.x))) / 1.3) : 0);
     a.hold = (a.hold || 0) + dt;
+    if (mk) a.froze ??= Math.random() < (sk.freeze || 0);
     if (this.phase === 'pull') {
       p.charge = clamp((this.phaseT - 1.2) / 0.9, 0, 1); p.kind = p.charge > 0 ? 'flat' : null;
       if (p.charge >= 1) this.release(p, planThrow(p, s * rnd(F.G - 5, F.G + 3), rnd(-7, 7), 'pull', rnd(-0.3, 0.3)));
@@ -759,8 +772,10 @@ export class Game {
       p.charge = Math.min(1, p.charge + dt * 4); p.aim += angDiff(a.th.ang, p.aim) * Math.min(1, dt * 14); p.face = p.aim;
       if ((a.wind -= dt) <= 0) {
         const th = this.lead(p, a.th.to, a.th.kind, a.th.curve); a.th = null;
+        // you moved into the way during the wind-up: pull it back
+        if (mk && shut(th) > 0.55 && Math.random() < 0.2 + press * 0.2) { p.fakeT = 0; a.next = this.time + 0.35; return; }
         if (this.stall < 8 && !sk.rash && this.safety(p, th) < -0.35) { a.next = this.time + 0.1; return; } // lane closed: hold on to it
-        th.ang += (rnd(-1, 1) + rnd(-1, 1)) * sk.err * (this.stall > 7 ? 1.6 : 1); th.speed *= 1 + rnd(-1, 1) * sk.err;
+        th.ang += (rnd(-1, 1) + rnd(-1, 1)) * sk.err * (this.stall > 7 ? 1.6 : 1) * (1 + press); th.speed *= 1 + rnd(-1, 1) * sk.err;
         this.release(p, th);
       }
       return;
@@ -769,6 +784,10 @@ export class Game {
     if (hyp(p.vx, p.vz) < 1) { p.face += angDiff((s > 0 ? 0 : Math.PI) + Math.sin(this.time * 2.2) * 0.8, p.face) * Math.min(1, dt * 6); p.aim = p.face; }
     if (a.hold < sk.react || p.st !== 'run' || (a.next || 0) > this.time) return;
     a.next = this.time + 0.18;
+    if (mk && a.froze) { // nothing on: looks around and pumps, but keeps the disc until you leave
+      if (Math.random() < 0.13) p.fakeT = 0;
+      return;
+    }
     let best = null, bv = -1e9;
     for (const m of this.mates(p)) {
       if (m.st === 'getup' || m.st === 'slide') continue;
@@ -779,10 +798,12 @@ export class Game {
         let v = Math.min(gap, 1.5) * 1.3 + prog * 0.07 - dist * 0.03 - (kind === 'lob' ? 0.4 : 0);
         if (th.tx * s > F.G + 0.5 && gap > -0.8) v += 1.6;
         if (gap < -0.2) v -= this.stall > 7.5 ? 0.5 : 2.5;
+        v -= shut(th) * (kind === 'lob' ? 0.6 : 1) * (1 + press);
         if (v > bv) { bv = v; best = th; }
       }
     }
-    if (best && bv > 1.1 - Math.max(a.hold * 0.8 - 1, this.stall - 1) * 0.42) { a.th = best; a.wind = 0.22; p.kind = 'flat'; }
+    const hurry = Math.max(a.hold * 0.8 - 1, this.stall - 1) * 0.42;
+    if (best && bv > 1.1 + press * 0.3 - hurry) { a.th = best; a.wind = 0.22; p.kind = 'flat'; }
   }
 
   partyMove(p, cmd) {
