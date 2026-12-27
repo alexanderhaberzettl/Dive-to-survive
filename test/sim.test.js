@@ -173,6 +173,16 @@ test('a pass to a team-mate in the middle of a fake goes where they will really 
   assert.ok(g.lead(g.players[0], m, 'flat').tz > 0);
 });
 
+test('the pitch grows with the team size and a full pull crosses it', () => {
+  let last = 0;
+  for (const size of [3, 4, 5]) {
+    const g = new Game({ size, humans: [A] }); assert.ok(F.L > last); last = F.L; if (g.pullTeam !== 0) { g.setupPull(0); } g.drain();
+    const p = g.disc.holder; p.aim = p.face; p.charge = 1; assert.ok(g.humanThrow(p, true).dist > F.G * 2);
+    for (const q of g.players) assert.ok(g.inBounds(q.x, q.z));
+  }
+  new Game();
+});
+
 test('missing the moment is fine: the power comes back down and turns green again', () => {
   const g = scene([A]); Object.assign(g.players[1], { x: 14, z: 0 }); g.players[0].aim = 0; const seen = []; let top = 0;
   run(g, 7, () => { const p = g.players[0]; top = Math.max(top, p.charge); const l = p.kind && g.humanThrow(p).lock; if (seen.at(-1) !== !!l) seen.push(!!l); return { a: { throw: true } }; });

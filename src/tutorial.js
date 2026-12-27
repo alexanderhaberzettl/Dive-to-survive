@@ -1,6 +1,6 @@
 // Playable lessons. Drill is the real game with a staged scene, so everything learnt here carries over.
 // Texts use {move} {throw} {switch} {jump} {high} {dive} {fake}; main.js fills in the player's own keys.
-import { STALL_MAX, Game, planThrow, TAP } from './sim.js';
+import { STALL_MAX, F, Game, planThrow, TAP } from './sim.js';
 
 const by = (ev, type) => ev.find((e) => e.type === type);
 const caught = (ev) => ev.find((e) => ['catch', 'sky', 'layoutCatch', 'goal'].includes(e.type) && e.p.team === 0);
@@ -83,7 +83,7 @@ export const LESSONS = [
     check: (g, ev) => { const e = by(ev, 'turnover'); if (e) return e.team === 0 ? 'win' : 'Try that again.'; },
   },
   {
-    title: 'Score!', button: 'throw', text: 'Put it together: get a pass past the defender to your team-mate in the blue end zone.', at: { 0: [12, 0], 1: [25, 5], 3: [13.9, 0] }, holder: 0, ai: [3], zone: true,
+    title: 'Score!', button: 'throw', text: 'Put it together: get a pass past the defender to your team-mate in the blue end zone.', at: { 0: [16, 0], 1: [29, 5], 3: [17.9, 0] }, holder: 0, ai: [3], zone: true,
     setup: (g) => { guard(g, -0.45); },
     check: (g, ev) => (by(ev, 'goal') ? 'win' : (lost(ev) || caught(ev)) && 'Turnover. Fake, bend it or throw it high to get past the defender.'),
   },
@@ -133,7 +133,7 @@ export class Drill extends Game {
   aiMove(p, cmd) {
     if (!this.active.has(p.id)) return;
     if (this.lesson.ai?.includes(p.id) || (this.disc.state === 'air' && p.team === 0)) super.aiMove(p, cmd);
-    if (this.lesson.zone && p.team === 0 && p.x < 23.5 && cmd.mx < 0) cmd.mx = 0; // wait in the end zone
+    if (this.lesson.zone && p.team === 0 && p.x < F.G + 1.5 && cmd.mx < 0) cmd.mx = 0; // wait in the end zone
   }
   stepStall(dt) { if (this.lesson.stall) super.stepStall(dt); }
   release(p, th) { this.last = { held: p.held || 0, kind: p.kind, charge: p.charge, curve: th.curve }; super.release(p, th); }

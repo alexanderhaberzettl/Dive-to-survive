@@ -24,7 +24,7 @@ try { view = new View($('#view')); } catch (e) { $('#fail').hidden = false; thro
 /* ---------- settings ---------- */
 
 const saved = (() => { try { return JSON.parse(localStorage.getItem('dts')) || {}; } catch { return {}; } })();
-const opts = { size: 3, target: 5, level: 'veryeasy', ...saved.opts };
+const opts = { size: 3, target: 3, level: 'veryeasy', ...saved.opts };
 const lanes = { kb1: In.touchFirst ? -1 : 0, kb2: -1, touch1: In.touchFirst ? 0 : -1, touch2: -1, ...saved.lanes }; // device -> team, or -1 for not playing
 const save = () => { try { localStorage.setItem('dts', JSON.stringify({ opts, lanes })); } catch { /* private mode */ } };
 const OPT = {
@@ -167,6 +167,17 @@ function pop(text, sub = '', color = '#fff', t = 1.5) {
 }
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 const pullPop = () => pop('Pull!', `${TEAMS[game.pullTeam].name} throw it off`, TEAMS[game.pullTeam].color, 1.6);
+// Arrows at the edge of the screen for team-mates the camera can't show.
+const marks = Array.from({ length: 8 }, () => { const b = document.createElement('b'); b.innerHTML = '<i></i><span></span>'; b.hidden = true; $('#edge').append(b); return b; });
+function edgeArrows() {
+  const w = innerWidth, h = innerHeight;
+  marks.forEach((b, i) => {
+    const e = mode === 'play' && view.edge[i]; b.hidden = !e; if (!e) return;
+    const x = Math.max(30, Math.min(w - 30, e.x * w)), y = Math.max(96, Math.min(h - 34, e.y * h));
+    b.style.transform = `translate(${x}px,${y}px)`; b.style.setProperty('--c', `var(--${e.team ? 'b' : 'a'})`);
+    b.firstChild.style.transform = `rotate(${Math.atan2(e.y * h - y, e.x * w - x)}rad)`; b.lastChild.textContent = `${e.far} m`;
+  });
+}
 const hype = (k) => { view.hype = Math.max(view.hype, k); Au.cheer(Math.min(1, k)); };
 const WHY = { down: 'On the ground', out: 'Out of bounds', stall: 'Stalled out', interception: 'Intercepted' };
 
@@ -262,6 +273,7 @@ function frame(now) {
   padMenu(); let s = 0; if (mode !== 'pause') { time += dt; s = tick(dt); }
   if (mode !== 'menu') hud();
   view.update(game, s, time, { menu: mode === 'menu', calm, touch: mode !== 'menu' && !$('#touch').hidden });
+  edgeArrows();
 }
 attract(); requestAnimationFrame(frame);
 window.__dts = { get game() { return game; }, get mode() { return mode; }, view, F }; // handy in the console and for tests

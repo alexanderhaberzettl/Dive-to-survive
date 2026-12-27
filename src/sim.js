@@ -3,7 +3,9 @@
 // x runs along the pitch, z across it (+z is towards the camera), y is up.
 // An angle a means the direction (cos a, sin a) in (x, z).
 
-export const F = { L: 32, G: 22, W: 14, BRICK: 10 }; // half length, goal line, half width, brick distance
+// The pitch grows with the team size: half length, goal line, half width, brick distance (m).
+export const FIELDS = { 3: { L: 36, G: 25, W: 15, BRICK: 11 }, 4: { L: 40, G: 28, W: 16.5, BRICK: 12 }, 5: { L: 45, G: 32, W: 18, BRICK: 13 } };
+export const F = { ...FIELDS[3] }; // the pitch in use, set by the running game
 const GRAV = 9.8, RUN = 7.4, ACC = 24, BODY_G = 15;
 const REACT = 0.12; // nobody on defence reacts faster than this (s)
 export const STALL_MAX = 7, MARK_R = 3;
@@ -84,7 +86,9 @@ function speedFor(kind, range) {
   const a = T[i - 1], b = T[i]; return a.s + ((b.s - a.s) * (range - a.range)) / (b.range - a.range || 1);
 }
 // Holding the throw button: from near to far (m) in secs. TAP is the longest press that still counts as a tap.
-export const HOLD = { flat: { near: 5, far: 38, secs: 1.6 }, lob: { near: 5, far: 32, secs: 1.5 }, pull: { near: 30, far: 60, secs: 1.6 } };
+export const HOLD = { flat: { near: 5, far: 38, secs: 1.6 }, lob: { near: 5, far: 32, secs: 1.5 } };
+// A full pull always reaches just past the far end.
+const holdOf = (kind) => (kind === 'pull' ? { near: F.G + 8, far: Math.min(76, F.G + F.L + 6), secs: 1.6 } : HOLD[kind]);
 export const TAP = 0.2;
 const LOCK = 3.5; // how far off (m) the power may be and still reach the team-mate
 export const maxRange = (kind) => TABLE[kind].at(-1).range;
@@ -105,7 +109,7 @@ export function planThrow(from, tx, tz, kind = 'flat', curve = 0) {
 export class Game {
   // humans: [{ id, team }]
   constructor({ size = 3, target = 5, level = 'normal', humans = [] } = {}) {
-    Object.assign(this, { size, target, level });
+    Object.assign(this, { size, target, level }); Object.assign(F, FIELDS[size]);
     this.time = 0;
     this.score = [0, 0];
     this.dir = [1, -1]; // direction each team attacks
@@ -154,7 +158,7 @@ export class Game {
     for (const p of this.players) {
       const s = -this.dir[p.team];
       Object.assign(p, {
-        x: s * (F.G + 0.6), z: (p.idx - (this.size - 1) / 2) * (18 / this.size), y: 0,
+        x: s * (F.G + 0.6), z: (p.idx - (this.size - 1) / 2) * ((F.W * 1.3) / this.size), y: 0,
         vx: 0, vy: 0, vz: 0, st: 'run', t: 0, face: s > 0 ? Math.PI : 0, charge: 0, kind: null,
         swing: 0, ai: {}, noTouch: 0, pending: null, man: null,
       });
@@ -194,7 +198,7 @@ export class Game {
 
   // Fastest turn while charging (rad/s): the target sweeps at a steady pace, near or far.
   turnRate(p, pull) {
-    const H = HOLD[pull ? 'pull' : p.kind];
+    const H = holdOf(pull ? 'pull' : p.kind);
     return clamp(24 / (H.near + (H.far - H.near) * p.charge), 0.75, 2.6);
   }
 
@@ -202,7 +206,7 @@ export class Game {
   // Holding the button moves the landing spot outwards. When it reaches a team-mate the throw
   // locks on: letting go anywhere in that window delivers the pass.
   humanThrow(p, pull = this.phase === 'pull') {
-    const kind = pull ? 'pull' : p.kind || 'flat', H = HOLD[kind], vy = KINDS[kind].vy;
+    const kind = pull ? 'pull' : p.kind || 'flat', H = holdOf(kind), vy = KINDS[kind].vy;
     const bend = clamp(p.swing, -1, 1);
     const curve = Math.abs(bend) < 0.6 ? 0 : bend;
     const dist = H.near + (H.far - H.near) * Math.min(1, p.charge);
@@ -223,7 +227,7 @@ export class Game {
   }
   // Everything the display needs: the path as far as catching height, the landing spot and the power.
   preview(p) {
-    const t = this.humanThrow(p), full = pathOf(launch(p, t)), H = HOLD[t.kind];
+    const t = this.humanThrow(p), full = pathOf(launch(p, t)), H = holdOf(t.kind);
     let n = full.findIndex((q) => hyp(q.x - p.x, q.z - p.z) >= t.dist || (q.t > 0.3 && q.y < 1)); if (n < 0) n = full.length - 1;
     const pct = (d) => clamp((d - H.near) / (H.far - H.near), 0, 1);
     return { path: full.slice(0, n + 1), spot: full[n], lock: t.lock, power: Math.min(1, p.charge), mark: t.mark === null ? null : pct(t.mark) };
@@ -277,7 +281,7 @@ export class Game {
         p.held += dt;
         // the power lingers while it is right for a team-mate, so the moment is easy to hit
         const t = this.humanThrow(p), slow = t.lock && Math.abs(t.dist - t.mark) < 2.5 ? 0.3 : 1;
-        const step = (dt * slow) / HOLD[t.kind].secs;
+        const step = (dt * slow) / holdOf(t.kind).secs;
         // up to full, a short pause, back down, and round again for as long as the button is held
         if (p.back) { p.charge = Math.max(0, p.charge - step); if (!p.charge) p.back = false; }
         else if (p.charge < 1) { p.charge = Math.min(1, p.charge + step); p.peak = 0; }

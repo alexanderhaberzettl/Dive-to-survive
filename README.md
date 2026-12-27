@@ -32,6 +32,8 @@ Esc pauses. Tap throw for a quick pass, hold it to move the target out and let g
 
 ## Rules in this version
 
+The pitch grows with the team size: 72 x 30 m for 3v3, 80 x 33 m for 4v4, 90 x 36 m for 5v5.
+
 Pull, no running with the disc, seven-second stall (only while exactly one defender is within 3 m), turnover on a drop,
 block, stall or out of bounds, brick mark, end-zone goals, Callahans, and swapping ends after each point.
 
