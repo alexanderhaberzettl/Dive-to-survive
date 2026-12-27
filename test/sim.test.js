@@ -149,6 +149,30 @@ test('good marking by a person makes a bot hold the disc much longer', () => {
   const marked = held(1.6), alone = held(0); assert.ok(marked > alone * 2, `marked ${marked.toFixed(1)} s, alone ${alone.toFixed(1)} s`);
 });
 
+test('team-mates take turns: fake one way, then sprint the other, while one stays near', () => {
+  for (const size of [3, 4, 5]) {
+    const g = new Game({ size }); let runs = 0, turned = 0, near = 0, n = 0, busy = 0; const seen = new Map();
+    for (let i = 0; i < 60 * 90; i++) {
+      g.step(DT); g.drain(); const f = g.plan, h = g.disc.holder; if (g.phase !== 'live' || !h || !f || f.team !== h.team || f.at !== g.time) { seen.clear(); continue; }
+      n++; busy += f.stack.filter((p) => f.runs.has(p)).length;
+      if (g.mates(h).some((m) => Math.hypot(m.x - h.x, m.z - h.z) < 13)) near++;
+      for (const [p, r] of f.runs) {
+        const v = p.vx * (r.x - p.x) + p.vz * (r.z - p.z);
+        if (g.time < r.go && r.go - g.time < 0.05 && v < 0) seen.set(p, r);
+        if (g.time > r.go + 0.3 && seen.get(p) === r) { runs++; if (v > 0) turned++; seen.delete(p); }
+      }
+    }
+    assert.ok(runs > 5, `${size}: ${runs} fakes`); assert.ok(turned / runs > 0.85, `${size}: ${turned}/${runs} turned`);
+    assert.ok(near / n > 0.85, `${size}: near ${near / n}`); assert.ok(busy / n < 2.2, `${size}: ${busy / n} at once`);
+  }
+});
+
+test('a pass to a team-mate in the middle of a fake goes where they will really run', () => {
+  const g = scene([A]), m = g.players[1]; Object.assign(m, { x: 10, z: 0, vx: 0, vz: -5 });
+  g.plan = { team: 0, runs: new Map([[m, { x: 10, z: 9, go: g.time + 0.1, end: g.time + 3 }]]) };
+  assert.ok(g.lead(g.players[0], m, 'flat').tz > 0);
+});
+
 test('missing the moment is fine: the power comes back down and turns green again', () => {
   const g = scene([A]); Object.assign(g.players[1], { x: 14, z: 0 }); g.players[0].aim = 0; const seen = []; let top = 0;
   run(g, 7, () => { const p = g.players[0]; top = Math.max(top, p.charge); const l = p.kind && g.humanThrow(p).lock; if (seen.at(-1) !== !!l) seen.push(!!l); return { a: { throw: true } }; });
