@@ -38,7 +38,7 @@ Pull, no running with the disc, seven-second stall (only while exactly one defen
 block, stall or out of bounds, brick mark, end-zone goals, Callahans, and swapping ends after each point.
 
 Simplified or missing: contact fouls, picks and travel calls, substitutions, half-time. The pitch is smaller than
-regulation (64 x 28 m) to suit 3v3 to 5v5. After a turnover in an end zone, play restarts at the goal line.
+regulation (100 x 37 m) to suit 3v3 to 5v5. After a turnover in an end zone, play restarts at the goal line.
 
 ## Code
 
