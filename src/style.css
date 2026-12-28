@@ -51,7 +51,7 @@ table{width:100%;border-collapse:collapse;font-size:15px}td,th{text-align:left;p
 #pausebtn{position:fixed;top:calc(12px + env(safe-area-inset-top));left:calc(12px + env(safe-area-inset-left));width:48px;height:48px;padding:0;z-index:3}
 #pausebtn::before{content:"";box-sizing:border-box;display:block;width:17px;height:20px;margin:auto;border:solid var(--ink);border-width:0 6px}
 #turn{display:none}@media(pointer:coarse) and (orientation:portrait){#turn{display:block}}
-button{touch-action:manipulation}canvas,#touch{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+html,body,body *{touch-action:manipulation}.zoomed,.zoomed body,.zoomed body *{touch-action:auto!important}canvas,#touch,#hud{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 /* on-screen controls */
 #touch{position:fixed;inset:0 0 auto;height:var(--h,100%);display:flex;pointer-events:none;z-index:2;padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
 .pad{position:relative;flex:1}.two .pad+.pad{border-left:3px dashed #ffffff66}

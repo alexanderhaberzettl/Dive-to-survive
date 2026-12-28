@@ -40,7 +40,7 @@ export const LESSONS = [
     check: (g, ev) => { if (by(ev, 'throw')) return Math.abs(g.last.curve) > 0.25 ? 'win' : 'That one flew straight. Let go while your aim is still moving.'; },
   },
   {
-    title: 'Fake', button: 'dive', text: 'Press {fake} to pretend to throw. When the defender jumps, pass to your team-mate.', at: { 0: [-5, 0], 1: [5, 6], 3: [-3.1, 0] }, holder: 0, ai: [3],
+    title: 'Fake', button: 'dive', text: 'Look to one side with {move} and press {fake}. The defender hops that way, so the other side is open: pass to your team-mate there.', at: { 0: [-5, 0], 1: [5, 6], 3: [-3.1, 0] }, holder: 0, ai: [3],
     setup: (g) => { guard(g, -0.45); g.n = 0; },
     check: (g, ev) => {
       if (by(ev, 'bite')) g.n = 1;

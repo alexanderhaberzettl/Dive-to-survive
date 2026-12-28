@@ -25,9 +25,9 @@ export const LEVELS = {
   helper: { bite: 0.3, err: 0.015, react: 0.4, speed: 1.06, dive: 1, lag: 0, grab: 0.35 },
   // your side on the other levels, and matches between computers
   mate: { nerve: 0.5, freeze: 0.25, bite: 0.65, err: 0.04, react: 0.6, speed: 0.95, dive: 0.7, lag: 0.08 },
-  easy: { nerve: 0.2, freeze: 0.32, bite: 0.85, err: 0.085, react: 1.1, speed: 0.81, dive: 0.3, lag: 0.42, rash: 1.5, grab: -0.1 },
-  normal: { nerve: 0.45, freeze: 0.25, bite: 0.65, err: 0.065, react: 0.85, speed: 0.87, dive: 0.5, lag: 0.3, rash: 0.9 },
-  hard: { nerve: 0.75, freeze: 0.15, bite: 0.4, err: 0.02, react: 0.35, speed: 1, dive: 0.9, lag: 0.08 },
+  easy: { nerve: 0.2, freeze: 0.32, bite: 0.9, err: 0.085, react: 1.1, speed: 0.81, dive: 0.3, lag: 0.42, rash: 1.5, grab: -0.1 },
+  normal: { nerve: 0.45, freeze: 0.25, bite: 0.75, err: 0.065, react: 0.85, speed: 0.87, dive: 0.5, lag: 0.3, rash: 0.9 },
+  hard: { nerve: 0.75, freeze: 0.15, bite: 0.55, err: 0.02, react: 0.35, speed: 1, dive: 0.9, lag: 0.08 },
 };
 
 /* ---------- disc flight ---------- */
@@ -310,7 +310,13 @@ export class Game {
     for (const q of this.foes(p)) {
       if (q.human || q.st !== 'run' || hyp(q.x - p.x, q.z - p.z) > 4) continue;
       if (Math.random() >= this.skill(q).bite * 0.6 ** p.fakes) continue; // the same trick wears off
-      q.ai.bite = { until: this.time + 1.15, jump: this.time + 0.12, x: p.x + Math.cos(p.aim) * 2, z: p.z + Math.sin(p.aim) * 2 };
+      // They hop sideways to where you are looking, which leaves the other side open.
+      const at = Math.atan2(q.z - p.z, q.x - p.x), off = angDiff(p.aim, at), look = angDiff(p.aim, this.dir[p.team] > 0 ? 0 : Math.PI);
+      let side = Math.sign(Math.abs(off) > 0.4 ? off : look); // a defender who already leans with you still goes the way you look
+      if (Math.abs(off) <= 0.4 && Math.abs(look) < 0.12) { // looking straight ahead: away from the team-mate nearest to that line
+        const m = this.mates(p).map((o) => angDiff(Math.atan2(o.z - p.z, o.x - p.x), at)).sort((a, b) => Math.abs(a) - Math.abs(b))[0]; side = m > 0 ? -1 : 1;
+      }
+      q.ai.bite = { until: this.time + 1.35, jump: this.time + 0.1, dir: at + side * 1.75 };
       this.emit('bite', { p: q, by: p });
     }
     p.fakes++;
@@ -403,6 +409,7 @@ export class Game {
     if (p.st === 'run') {
       let tx = cmd.mx * RUN * sp, tz = cmd.mz * RUN * sp, acc = ACC;
       if (holding) { tx = tz = 0; acc = 17; } // no running with the disc: skid to a stop, then pivot
+      if (!p.human && p.team === this.poss && this.plan?.runs.has(p)) acc = 32; // a cutter plants the foot and turns on the spot
       const ex = tx - p.vx, ez = tz - p.vz, e = hyp(ex, ez), m = Math.min(e, acc * dt);
       if (e > 1e-6) { p.vx += (ex / e) * m; p.vz += (ez / e) * m; }
       const v = hyp(p.vx, p.vz);
@@ -643,8 +650,9 @@ export class Game {
   aiMove(p, cmd) {
     const d = this.disc, b = p.ai.bite;
     if (b && this.time < b.until) { // fooled: lunge at the fake, then a moment to recover
-      if (b.jump && this.time > b.jump) { cmd.jump = true; b.jump = 0; p.vx *= 0.2; p.vz *= 0.2; } // straight up, not into the open lane
-      if (b.jump) this.go(p, cmd, b.x, b.z);
+      if (b.jump && this.time > b.jump && p.st === 'run') {
+        b.jump = 0; p.st = 'air'; p.t = 0; p.vy = 4.4; p.vx = Math.cos(b.dir) * 5; p.vz = Math.sin(b.dir) * 5; this.emit('jump', { p });
+      }
       return;
     }
     if (d.state === 'air') return this.aiChase(p, cmd);
@@ -721,6 +729,7 @@ export class Game {
       for (let k = 0; k < 8; k++) { const x = clamp(Math.max(f.x * s, q.x * s) + rnd(3, 13), -F.L + 2, F.L - 2) * s, z = rnd(-F.W + 2, F.W - 2), v = this.space(q, x, z, f, all); if (v > bv) { bv = v; best = { x, z }; } }
       const go = this.time, run = hyp(best.x - q.x, best.z - q.z); if (bv > 0.5) f.runs.set(q, { ...best, go, fx: 0, fz: 0, end: go + 0.3 + run / (RUN * this.skill(q).speed) });
     }
+    for (const [p, r] of f.runs) if (p !== f.reset) this.turnRun(p, r, f, all);
     // next cutter goes as the one before finishes
     const cutting = f.stack.filter((p) => f.runs.has(p));
     if (this.time > f.next && cutting.every((p) => f.runs.get(p).end - this.time < 1.2)) {
@@ -762,9 +771,24 @@ export class Game {
     return v;
   }
 
+  // Defender still there? Plant and go another way, sharply. At most twice per run.
+  turnRun(p, r, f, all) {
+    if (r.turns >= 2 || this.time < r.go + 0.5 || this.time < (r.turned || 0) + 0.55 || hyp(r.x - p.x, r.z - p.z) < 2.5) return;
+    const h = this.disc.holder; if (!h || (h.human && h.kind)) return; // never while you are lining up a throw
+    const q = this.foes(p).sort((a, b) => hyp(a.x - p.x, a.z - p.z) - hyp(b.x - p.x, b.z - p.z))[0];
+    if (!q || hyp(q.x - p.x, q.z - p.z) > 2.4) return;
+    const v = Math.atan2(p.vz, p.vx); const s = this.dir[p.team]; let best = null, bv = this.space(p, r.x, r.z, f, all) + 0.8; // only for something clearly better
+    for (let k = 0; k < 14; k++) {
+      const a = v + (k % 2 ? 1 : -1) * rnd(1.5, 2.6), L = rnd(6, 11), x = p.x + Math.cos(a) * L, z = p.z + Math.sin(a) * L;
+      if (Math.abs(x) > F.L - 2 || Math.abs(z) > F.W - 1.5 || (x - f.x) * s < 6) continue; // stay ahead of the disc
+      const w = this.space(p, x, z, f, all); if (w > bv) { bv = w; best = { x, z, L }; }
+    }
+    if (best) Object.assign(r, { x: best.x, z: best.z, turned: this.time, turns: (r.turns || 0) + 1, end: this.time + 0.7 + best.L / (RUN * this.skill(p).speed) });
+  }
+
   // Fake away from the target, plant, then sprint.
   cut(p, x, z) {
-    const r = hyp(x - p.x, z - p.z) || 1, go = this.time + 0.34;
+    const r = hyp(x - p.x, z - p.z) || 1, go = this.time + rnd(0.28, 0.42);
     this.plan.runs.set(p, { x, z, go, fx: p.x - ((x - p.x) / r) * 5, fz: p.z - ((z - p.z) / r) * 5, end: go + 0.45 + r / (RUN * this.skill(p).speed) });
   }
 

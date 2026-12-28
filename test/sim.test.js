@@ -183,6 +183,15 @@ test('the pitch grows with the team size and a full pull crosses it', () => {
   new Game();
 });
 
+test('a fooled defender hops to the side you look at and opens the other one', () => {
+  for (const side of [1, -1]) for (const lean of [0, 0.5, 0.75]) { // even if they already lean the way you look
+    const g = scene([A]); g.dir = [1, -1]; g.level = 'veryeasy'; delete g.aiMove; const p = g.players[0], q = g.players[3];
+    Object.assign(q, { x: 2 * Math.cos(lean), z: side * 2 * Math.sin(lean) }); p.aim = side * 0.6; q.man = p; g.fake(p); let up = 0;
+    run(g, 0.8, () => { up = Math.max(up, q.y); return {}; });
+    assert.ok(up > 0.3, 'leaves the ground'); assert.ok(q.z * side > 1.2, `ended at ${q.z.toFixed(1)}`);
+  }
+});
+
 test('missing the moment is fine: the power comes back down and turns green again', () => {
   const g = scene([A]); Object.assign(g.players[1], { x: 14, z: 0 }); g.players[0].aim = 0; const seen = []; let top = 0;
   run(g, 7, () => { const p = g.players[0]; top = Math.max(top, p.charge); const l = p.kind && g.humanThrow(p).lock; if (seen.at(-1) !== !!l) seen.push(!!l); return { a: { throw: true } }; });

@@ -77,7 +77,7 @@ function learn(id) {
 }
 function begin(g, d = null) {
   Au.initAudio(); document.activeElement?.blur();
-  inMenu(false); game = g; setDrill(d); view.setGame(game); slow = 0; $('#pop').className = ''; mode = 'play'; In.state.playing = true; hudKey = ''; hintKey = {};
+  unzoom(); inMenu(false); game = g; setDrill(d); view.setGame(game); slow = 0; $('#pop').className = ''; mode = 'play'; In.state.playing = true; hudKey = ''; hintKey = {};
   for (const i of ['#menu', '#pause', '#end', '#ready', '#sheet']) show(i, false); show('#hud', true);
   $('#hints').innerHTML = game.humans.map((h) => `<div class="hint" style="--c:${PCOL[h.slot]}"></div>`).join('');
   const fingers = game.humans.filter((h) => isTouch(h.id)); buildTouch($('#touch'), fingers.map((h) => ({ id: h.id, color: PCOL[h.slot] }))); show('#touch', fingers.length > 0);
@@ -117,6 +117,13 @@ In.state.onKey = (e) => {
   if (e.code === 'Escape' || e.code === 'KeyP') { if (!$('#sheet').hidden) $('#closehow').click(); else if (mode === 'play') pause(true); else pause(false); }
 };
 addEventListener('blur', () => pause(true));
+// Safari on the iPhone zooms in on a double tap and then traps you there. Stop it during play, and undo it if it happens.
+const zoomed = () => (window.visualViewport?.scale || 1) > 1.02, busy = () => mode !== 'menu';
+for (const t of ['touchstart', 'touchend']) document.addEventListener(t, (e) => { if (busy() && !zoomed() && e.cancelable && e.target.closest('#touch, #view, #hud, #edge') && !e.target.closest('#pausebtn')) e.preventDefault(); }, { passive: false });
+for (const t of ['gesturestart', 'gesturechange', 'dblclick']) document.addEventListener(t, (e) => { if (busy() && !zoomed()) e.preventDefault(); }, { passive: false });
+const vp = $('meta[name=viewport]'), vp0 = vp.content;
+function unzoom() { if (!zoomed()) return; vp.content = `${vp0},maximum-scale=1`; setTimeout(() => { vp.content = vp0; }, 400); }
+window.visualViewport?.addEventListener('resize', () => { document.documentElement.classList.toggle('zoomed', zoomed()); if (busy()) unzoom(); }); // while zoomed in, two fingers may always zoom back out
 document.addEventListener('contextmenu', (e) => { if (e.target.closest('#touch, #view')) e.preventDefault(); }); // long press
 document.addEventListener('visibilitychange', () => document.hidden && pause(true));
 
