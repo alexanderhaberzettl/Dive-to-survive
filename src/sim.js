@@ -94,11 +94,14 @@ const LOCK = 3.5; // how far off (m) the power may be and still reach the team-m
 export const maxRange = (kind) => TABLE[kind].at(-1).range;
 
 // Work out the throw that puts the disc at (tx, tz).
+const FLIGHTS = new Map();
 export function planThrow(from, tx, tz, kind = 'flat', curve = 0) {
   const d = hyp(tx - from.x, tz - from.z), want = kind === 'flat' ? d + 2 : d;
   const speed = (TABLE[kind].find((r) => r.range >= want) || TABLE[kind].at(-1)).s;
   const vy = KINDS[kind].vy;
-  const p = pathOf(launch(O, { ang: 0, speed, vy, curve, kind }));
+  // the flight only depends on these, so each one is worked out once
+  const key = `${kind}${speed}${curve}`; let p = FLIGHTS.get(key);
+  if (!p) { if (FLIGHTS.size > 600) FLIGHTS.clear(); FLIGHTS.set(key, (p = pathOf(launch(O, { ang: 0, speed, vy, curve, kind })))); }
   const at = p.find((q) => hyp(q.x, q.z) >= d) || p[p.length - 1];
   const ang = Math.atan2(tz - from.z, tx - from.x) - Math.atan2(at.z, at.x);
   return { ang, speed, vy, curve, kind, time: at.t };

@@ -243,8 +243,7 @@ export class View {
 
   buildPark() {
     // built again whenever the pitch size changes
-    if (this.park) { this.scene.remove(this.park); this.park.traverse((m) => { m.geometry?.dispose(); if (m.material) { m.material.map?.dispose(); m.material.dispose(); } if (m.isInstancedMesh) m.dispose(); }); }
-    const s = (this.park = new T.Group()); this.scene.add(s); this.built = F.L;
+    const old = this.park, s = (this.park = new T.Group()); this.scene.add(s); this.built = F.L;
     const far = new T.Mesh(new T.PlaneGeometry(400, 300).rotateX(-Math.PI / 2), toon('#4c9f45')); far.position.y = -0.06; far.receiveShadow = true;
     const pitch = new T.Mesh(new T.PlaneGeometry(2 * F.L + 24, 2 * F.W + 24).rotateX(-Math.PI / 2), new T.MeshToonMaterial({ map: pitchTexture(), gradientMap: ramp })); pitch.receiveShadow = true;
     s.add(far, pitch);
@@ -279,7 +278,8 @@ export class View {
     this.crowd = { seats, body: new T.InstancedMesh(new T.CapsuleGeometry(0.27, 0.4, 3, 8), m, N), head: new T.InstancedMesh(new T.SphereGeometry(0.23, 10, 8), m, N), arms: new T.InstancedMesh(new T.CapsuleGeometry(0.065, 0.6, 2, 6).translate(0, 0.35, 0), m, N * 2) };
     const c = new T.Color(), shirts = [TEAMS[0].color, TEAMS[1].color, '#ffd23e', '#ffffff', '#ff4f79', '#22b8a0', '#7c4dff'];
     seats.forEach((q, i) => {
-      q.push(rnd(0, 6.28), rnd(0.7, 1.3), Math.random());
+      q.push(rnd(0, 6.28), rnd(0.7, 1.3), Math.random(), Math.cos(q[3]), -Math.sin(q[3]));
+      const at = new T.Matrix4().makeTranslation(q[0], q[1], q[2]); this.crowd.body.setMatrixAt(i, at); this.crowd.head.setMatrixAt(i, at);
       this.crowd.body.setColorAt(i, c.set(shirts[Math.floor(rnd(0, 7))])); c.set(SKIN[i % 6]);
       this.crowd.head.setColorAt(i, c); this.crowd.arms.setColorAt(i * 2, c); this.crowd.arms.setColorAt(i * 2 + 1, c);
     });
@@ -304,6 +304,8 @@ export class View {
       if (i % 3 === 0) { part(new T.BoxGeometry(1.2, 0.6, 0.7), '#e8483f', s, x, 0.3, z); part(new T.BoxGeometry(1.25, 0.16, 0.75), '#ffffff', s, x, 0.68, z); }
       else part(new T.CapsuleGeometry(0.28, 0.7, 4, 10).rotateZ(Math.PI / 2), TEAMS[i % 2].color, s, x, 0.28, z);
     }
+    // the old park goes last, so the shaders both share stay ready
+    if (old) { this.warm(); this.scene.remove(old); old.traverse((m) => { m.geometry?.dispose(); if (m.material) { m.material.map?.dispose(); m.material.dispose(); } if (m.isInstancedMesh) m.dispose(); }); }
   }
 
   buildFx() {
@@ -339,10 +341,17 @@ export class View {
     }
   }
 
+  // Get everything ready for the graphics card now, not at the first throw or goal.
+  warm() {
+    if (this.warmed === this.park) return; this.warmed = this.park;
+    this.r.compile(this.scene, this.cam); this.scene.traverse((m) => { if (m.material?.map) this.r.initTexture(m.material.map); });
+  }
+
   setGame(g) {
     if (this.built !== F.L) this.buildPark();
     for (const a of this.actors) a.dispose(this.scene);
     this.actors = g.players.map((p) => new Actor(this.scene, p)); this.trailPts = []; this.bits = []; this.focus.x = 0;
+    this.warm();
   }
 
   event(e) {
@@ -419,13 +428,19 @@ export class View {
     // crowd
     this.hype = Math.max(0, this.hype - dt * 0.42); const H = Math.min(1, this.hype), cr = this.crowd;
     this.beat = (this.beat || 0) + dt * (3.2 + H * 2.2); // added up step by step, so a changing mood never makes them race
-    cr.seats.forEach(([x, y, z, rot, ph, sp, r], i) => {
+    // written straight into the buffers: bodies and heads only ever move up and down
+    const B = cr.body.instanceMatrix.array, Hd = cr.head.instanceMatrix.array, Ar = cr.arms.instanceMatrix.array;
+    for (let i = 0; i < cr.seats.length; i++) {
+      const [x, y, z, , ph, sp, r, cx, sz] = cr.seats[i];
       const on = Math.max(0.05, Math.min(1, H * 1.6 - r * 0.6)), j = calm ? 0 : Math.abs(Math.sin(this.beat * sp + ph)) * on * 0.6;
-      o.rotation.set(0, rot, 0); o.scale.setScalar(1); o.position.set(x, y + 0.42 + j, z); o.updateMatrix(); cr.body.setMatrixAt(i, o.matrix);
-      o.position.y += 0.66; o.updateMatrix(); cr.head.setMatrixAt(i, o.matrix);
-      const up = on > 0.25 ? 1 : 0.001, cx = Math.cos(rot), sz = -Math.sin(rot);
-      for (const q of [-1, 1]) { o.position.set(x + cx * q * 0.27, y + 0.62 + j, z + sz * q * 0.27); o.rotation.set(0, rot, -q * (0.35 + Math.sin(this.beat * 1.6 + ph) * 0.25)); o.scale.setScalar(up); o.updateMatrix(); cr.arms.setMatrixAt(i * 2 + (q > 0 ? 1 : 0), o.matrix); }
-    });
+      B[i * 16 + 13] = y + 0.42 + j; Hd[i * 16 + 13] = y + 1.08 + j;
+      const up = on > 0.25 ? 1 : 0.001, w = 0.35 + Math.sin(this.beat * 1.6 + ph) * 0.25, ca = Math.cos(w) * up, sa = Math.sin(w) * up;
+      for (let q = -1; q < 2; q += 2) { // turned to face the pitch, then tilted outwards
+        const k = (i * 2 + (q > 0 ? 1 : 0)) * 16, a = -q * sa;
+        Ar[k] = cx * ca; Ar[k + 1] = a; Ar[k + 2] = sz * ca; Ar[k + 4] = -cx * a; Ar[k + 5] = ca; Ar[k + 6] = -sz * a; Ar[k + 8] = -sz * up; Ar[k + 9] = 0; Ar[k + 10] = cx * up;
+        Ar[k + 12] = x + cx * q * 0.27; Ar[k + 13] = y + 0.62 + j; Ar[k + 14] = z + sz * q * 0.27; Ar[k + 15] = 1;
+      }
+    }
     cr.body.instanceMatrix.needsUpdate = cr.head.instanceMatrix.needsUpdate = cr.arms.instanceMatrix.needsUpdate = true;
     this.clouds.forEach((c) => { c.position.x += dt * 0.5; if (c.position.x > 110) c.position.x = -110; });
 

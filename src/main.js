@@ -46,7 +46,8 @@ function drawOpts() {
   if (f) document.querySelector(`[data-o="${f}"]`)?.focus();
 }
 $('#lanes').onclick = (e) => { const k = e.target.dataset.k; if (!k) return; const [d, t] = k.split('|'); lanes[d] = +t; Au.initAudio(); Au.sfx.ui(); save(); drawLanes(); };
-$('#opts').onclick = (e) => { const o = e.target.dataset.o; if (!o) return; const [k, v] = o.split('|'); opts[k] = k === 'level' ? v : +v; Au.initAudio(); Au.sfx.ui(); save(); drawOpts(); };
+$('#opts').onclick = (e) => { const o = e.target.dataset.o; if (!o) return; const [k, v] = o.split('|'); opts[k] = k === 'level' ? v : +v; if (k === 'size') setTimeout(() => { if (mode === 'menu' && game.size !== opts.size) { game = new Game({ size: opts.size, target: 99 }); view.setGame(game); settle = 1.5; } }, 30); // build the pitch now, so Play starts at once
+  Au.initAudio(); Au.sfx.ui(); save(); drawOpts(); };
 
 function drawKeys() {
   const D = [...In.devices().filter((d) => d !== 'touch2' && !d.startsWith('pad')), 'pad0'], L = D.map((d) => In.labelsFor(d)), row = (n, k) => `<tr><th>${n}</th>${L.map((l) => `<td><kbd>${l[k]}</kbd></td>`).join('')}</tr>`;
@@ -55,11 +56,12 @@ function drawKeys() {
 
 /* ---------- flow ---------- */
 
+let settle = 1.5; // seconds before the speed check starts
 let game, drill = null, mode = 'menu', time = 0, slow = 0, wiping = false;
 const show = (id, on) => { $(id).hidden = !on; };
 
 function attract() {
-  fitScreen(); inMenu(true); setDrill(null); mode = 'menu'; In.state.playing = false; game = new Game({ size: 3, target: 99 }); view.setGame(game); Au.ambience(0);
+  fitScreen(); inMenu(true); setDrill(null); mode = 'menu'; In.state.playing = false; game = new Game({ size: opts.size, target: 99 }); view.setGame(game); Au.ambience(0);
   for (const i of ['#hud', '#touch', '#pause', '#end', '#ready', '#sheet']) show(i, false);
   $('#pop').className = ''; show('#menu', true); drawLanes(); drawOpts(); $('#play').focus({ preventScroll: true }); $('#menu').scrollTop = 0;
 }
@@ -77,7 +79,7 @@ function learn(id) {
 }
 function begin(g, d = null) {
   Au.initAudio(); document.activeElement?.blur();
-  unzoom(); inMenu(false); game = g; setDrill(d); view.setGame(game); slow = 0; $('#pop').className = ''; mode = 'play'; In.state.playing = true; hudKey = ''; hintKey = {};
+  settle = 1.5; unzoom(); inMenu(false); game = g; setDrill(d); view.setGame(game); slow = 0; $('#pop').className = ''; mode = 'play'; In.state.playing = true; hudKey = ''; hintKey = {};
   for (const i of ['#menu', '#pause', '#end', '#ready', '#sheet']) show(i, false); show('#hud', true);
   $('#hints').innerHTML = game.humans.map((h) => `<div class="hint" style="--c:${PCOL[h.slot]}"></div>`).join('');
   const fingers = game.humans.filter((h) => isTouch(h.id)); buildTouch($('#touch'), fingers.map((h) => ({ id: h.id, color: PCOL[h.slot] }))); show('#touch', fingers.length > 0);
@@ -177,12 +179,13 @@ const pullPop = () => pop('Pull!', `${TEAMS[game.pullTeam].name} throw it off`, 
 // Arrows at the edge of the screen for team-mates the camera can't show.
 const marks = Array.from({ length: 8 }, () => { const b = document.createElement('b'); b.innerHTML = '<i></i><span></span>'; b.hidden = true; $('#edge').append(b); return b; });
 function edgeArrows() {
+  if (!view.edge.length && !marks.some((b) => !b.hidden)) return;
   const w = innerWidth, h = innerHeight;
   marks.forEach((b, i) => {
-    const e = mode === 'play' && view.edge[i]; b.hidden = !e; if (!e) return;
+    const e = mode === 'play' && view.edge[i]; if (b.hidden === !!e) b.hidden = !e; if (!e) return;
     const x = Math.max(30, Math.min(w - 30, e.x * w)), y = Math.max(96, Math.min(h - 34, e.y * h));
     b.style.transform = `translate(${x}px,${y}px)`; b.style.setProperty('--c', `var(--${e.team ? 'b' : 'a'})`);
-    b.firstChild.style.transform = `rotate(${Math.atan2(e.y * h - y, e.x * w - x)}rad)`; b.lastChild.textContent = `${e.far} m`;
+    b.firstChild.style.transform = `rotate(${Math.atan2(e.y * h - y, e.x * w - x)}rad)`; const t = `${e.far} m`; if (b.lastChild.textContent !== t) b.lastChild.textContent = t;
   });
 }
 const hype = (k) => { view.hype = Math.max(view.hype, k); Au.cheer(Math.min(1, k)); };
@@ -269,7 +272,8 @@ function tick(dt) {
 // If a device cannot keep up, trade sharpness, then shadows, for smoothness.
 let slowT = 0, frames = 0;
 function pace(raw) {
-  if (raw > 0.25) return; // tab was hidden
+  if (raw > 0.1) return; // tab was hidden, or one long hitch
+  if (settle > 0) { settle -= raw; slowT = frames = 0; return; } // loading says nothing about how fast this phone is
   slowT += raw; if (++frames < 60) return;
   if (slowT / frames > 1 / 42) view.cheaper(); slowT = frames = 0;
 }
