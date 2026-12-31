@@ -8,6 +8,8 @@ export const FIELDS = { 3: { L: 36, G: 25, W: 15, BRICK: 11 }, 4: { L: 40, G: 28
 export const F = { ...FIELDS[3] }; // the pitch in use, set by the running game
 const GRAV = 9.8, RUN = 7.4, ACC = 24, BODY_G = 15;
 const REACT = 0.12; // nobody on defence reacts faster than this (s)
+// How far everybody reaches (m), attack and defence alike. The ring under your player shows it.
+export const REACH = { run: 0.95, air: 1.05, dive: 1.15, ahead: 1.05 };
 export const STALL_MAX = 7, MARK_R = 3;
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -124,7 +126,7 @@ export class Game {
         this.players.push({
           id: this.players.length, team, idx: i, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0,
           face: 0, st: 'run', t: 0, human: null, aim: 0, charge: 0, kind: null, swing: 0,
-          noTouch: 0, ai: {}, throwT: 9, catchT: 9, fakeT: 9, fakes: 0,
+          noTouch: 0, ai: {}, throwT: 9, catchT: 9, fakeT: 9, tipT: 9, fakes: 0,
         });
     this.humans = humans.map((h) => ({ ...h, pid: -1, prev: {}, assist: false, grip: null }));
     for (const h of this.humans) {
@@ -346,7 +348,7 @@ export class Game {
 
     for (const p of this.players) {
       (p.trail ||= []).unshift({ t: this.time, x: p.x, z: p.z, vx: p.vx, vz: p.vz }); if (p.trail.length > 90) p.trail.pop();
-      p.throwT += dt; p.catchT += dt; p.fakeT += dt; p.noTouch = Math.max(0, p.noTouch - dt);
+      p.throwT += dt; p.tipT += dt; p.catchT += dt; p.fakeT += dt; p.noTouch = Math.max(0, p.noTouch - dt);
       const cmd = { mx: 0, mz: 0, jump: false, dive: false };
       const h = p.human, inp = h && (inputs[h.id] || {});
       if (h) {
@@ -506,6 +508,11 @@ export class Game {
     for (const p of this.players) {
       if (p.noTouch > 0 || (p === d.thrower && !d.tipped)) continue;
       const r = this.reach(p); if (r === null) continue;
+      // Decided where the disc comes closest, not at the edge of the reach: still getting nearer? Then wait.
+      // A challenged receiver does not wait: they snatch it as soon as they are the closer one.
+      const mine = hyp(d.x - p.x, d.z - p.z), rival = p.team === d.thrTeam ? Math.min(9, ...this.foes(p).filter((q) => q.st !== 'getup' && q.st !== 'slide').map((q) => hyp(d.x - q.x, d.z - q.z))) : 9;
+      const snatch = rival < 1.8 && mine < rival + 0.3;
+      if (r > 0.3 && !snatch) { const next = this.reach(p, dt); if (next !== null && next < r) continue; }
       if (r < bd) { bd = r; best = p; }
     }
     if (best) { this.touch(best, bd); if (d.state !== 'air') return; }
@@ -513,18 +520,19 @@ export class Game {
   }
 
   // Normalised distance (0..1) if the player can touch the disc now, else null.
-  reach(p) {
+  // ahead: the same question a moment (s) from now.
+  reach(p, ahead = 0) {
     const d = this.disc, def = p.team !== d.thrTeam;
-    let x = p.x, z = p.z, r, lo, hi;
-    if (p.st === 'run') { r = def ? (d.age < 0.35 ? (p.human ? 0.7 : 0.55) : 0.75) : 1; lo = 0.05; hi = 2.3; }
-    else if (p.st === 'air') { r = def ? 0.95 : 1.1; lo = p.y + 0.5; hi = p.y + 2.6; }
+    let x = p.x + p.vx * ahead, z = p.z + p.vz * ahead, r, lo, hi;
+    if (p.st === 'run') { r = def && d.age < 0.35 ? (p.human ? 0.7 : 0.55) : REACH.run; lo = 0.05; hi = 2.3; } // right at the release there is no time to react
+    else if (p.st === 'air') { r = REACH.air; lo = p.y + 0.5; hi = p.y + 2.6; }
     else if (p.st === 'dive' || (p.st === 'slide' && p.t < 0.12)) {
-      x += Math.cos(p.face) * 1.05; z += Math.sin(p.face) * 1.05; r = def ? 1.05 : 1.2; lo = 0; hi = p.y + 1.5;
+      x += Math.cos(p.face) * REACH.ahead; z += Math.sin(p.face) * REACH.ahead; r = REACH.dive; lo = 0; hi = p.y + 1.5;
     } else return null;
     if (def && !p.human && d.age >= 0.35) r += this.skill(p).grab || 0;
-    const q = hyp(d.x - x, d.z - z);
-    if (p.st === 'dive') p.diveMin = Math.min(p.diveMin, Math.max(0, q - r) + Math.max(0, d.y - hi));
-    return q < r && d.y >= lo && d.y <= hi ? q / r : null;
+    const q = hyp(d.x + d.vx * ahead - x, d.z + d.vz * ahead - z), y = d.y + d.vy * ahead;
+    if (p.st === 'dive' && !ahead) p.diveMin = Math.min(p.diveMin, Math.max(0, q - r) + Math.max(0, d.y - hi));
+    return q < r && y >= lo && y <= hi ? q / r : null;
   }
 
   touch(p, q) {
@@ -532,13 +540,13 @@ export class Game {
     if (diving) p.diveHit = true;
     if (def && !d.pull) {
       this.stats[p.team].blocks++;
-      const clean = d.age > 0.4 && (diving ? q < 0.45 : q < 0.7);
+      const clean = d.age > 0.35 && q < (diving ? 0.5 : 0.65); // well within reach: caught. Only fingertips: tipped
       if (diving) { this.stats[p.team].layouts++; this.emit('layoutD', { p, caught: clean, high: p.high }); }
       else this.emit(clean ? 'interception' : 'block', { p });
       if (!clean) { // tipped: still live, anybody may catch it
         const a = Math.atan2(d.vz, d.vx) + rnd(-0.9, 0.9), v = rnd(1, 3.5);
         Object.assign(d, { vx: Math.cos(a) * v, vz: Math.sin(a) * v, vy: rnd(-3, 1.6), curve: 0, tipped: true });
-        p.noTouch = 0.6; this.newPath();
+        p.noTouch = 0.6; p.tipT = 0; this.newPath(); this.emit('tip', { p });
         for (const o of this.foes(p)) o.noTouch = Math.max(o.noTouch, o === d.thrower ? 0.8 : 0.3); // reaction time
         return;
       }
@@ -678,6 +686,8 @@ export class Game {
       return this.aiCut(p, cmd);
     }
     if (p === d.thrower && !d.tipped) return p.human ? undefined : this.aiCut(p, cmd);
+    // defenders need a moment to read the throw before they break on the disc
+    if (!off && !p.human && !d.tipped && d.age < 0.3 + this.skill(p).lag * 0.7) return this.aiDefend(p, cmd);
     const manFirst = !off && p.man && this.intercept(p.man).slack > -0.3;
     // Only the best placed go for it (plus the receiver's own defender); the rest keep their own space.
     const ahead = mates.filter((m) => !m.human && m !== d.thrower && this.intercept(m).slack > ic.slack).length;

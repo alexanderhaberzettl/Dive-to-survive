@@ -218,7 +218,8 @@ function react(e) {
     case 'sky': Au.sfx.catch(); hype(0.6); pop('Skyed!', '', c, 1); break;
     case 'block': Au.sfx.block(); hype(0.4); break;
     case 'interception': Au.sfx.catch(); hype(0.5); break;
-    case 'turnover': if (e.reason === 'brick') pop('Brick', 'Pull went out: start from the mark', '#fff', 1.4); else { pop('Turnover', `${WHY[e.reason]}: ${TEAMS[e.team].name} disc`, TEAMS[e.team].color, 1.4); if (e.reason !== 'interception') Au.groan(0.5); } break;
+    case 'tip': pop('Tipped!', 'Still in the air', '#fff', 0.7); break;
+    case 'turnover': if (e.reason === 'brick') pop('Brick', 'Pull went out: start from the mark', '#fff', 1.4); else { const cut = e.reason === 'interception'; pop(cut ? 'Intercepted!' : 'Turnover', `${cut ? '' : `${WHY[e.reason]}: `}${TEAMS[e.team].name} disc`, TEAMS[e.team].color, 1.4); if (e.reason !== 'interception') Au.groan(0.5); } break;
     case 'goal': hype(1.6); Au.sfx.horn(); pop(e.callahan ? 'Callahan!' : e.p.diveHit && /dive|slide/.test(e.p.st) ? 'Layout goal!' : 'Goal!', `${TEAMS[0].name} ${game.score[0]} – ${game.score[1]} ${TEAMS[1].name}`, TEAMS[e.team].color, 3); break;
     case 'over': finish(e.team); break;
   }

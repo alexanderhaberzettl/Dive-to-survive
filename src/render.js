@@ -1,6 +1,6 @@
 // Three.js view of the simulation: cartoon look (toon shading + ink outlines), broadcast camera.
 import * as T from '../vendor/three.module.js';
-import { F } from './sim.js';
+import { F, REACH } from './sim.js';
 
 export const TEAMS = [
   { name: 'Treasure Divers', color: '#1398d6', dark: '#0b3f66', trim: '#fff1cf' },
@@ -164,7 +164,16 @@ class Actor {
       if (p.team === g.scorer) { o.a0 = 2.9 + Math.sin(time * 14 + p.id) * 0.25; o.a1 = 2.9 - Math.sin(time * 14 + p.id) * 0.25; o.f0 = o.f1 = 0.15; o.head = 0.2; o.o0 = o.o1 = 0.4; }
       else if (k < 0.2) { o.pitch = 0.45; o.a0 = o.a1 = 0.55; o.head = -0.4; }
     }
-    o.x0 ??= 0; o.w ??= 0;
+    // hands go to the disc when it comes near
+    const d = g.disc;
+    if (d.state === 'air' && !d.pull && g.phase === 'live' && p.st !== 'getup' && p.st !== 'slide' && p.throwT > 0.4) {
+      const dx = d.x - p.x, dz = d.z - p.z, far = Math.hypot(dx, dz), y = d.y - p.y - 1.45;
+      if (far < 3 && d.y - p.y < 3 && dx * (d.vx - p.vx) + dz * (d.vz - p.vz) < 0.5) {
+        const yaw = Math.max(-2, Math.min(2, Math.atan2(Math.sin(Math.atan2(dz, dx) - p.face), Math.cos(Math.atan2(dz, dx) - p.face)))), lift = 1.57 + Math.atan2(y, Math.max(0.4, far));
+        o.a0 = o.a1 = p.st === 'dive' ? 3 : lift; o.f0 = o.f1 = 0.05; o.o0 = o.o1 = 0.05; o.twist = p.st === 'dive' ? 0 : -yaw * 0.35; o.x0 = -yaw * 0.65 - 0.12; o.x1 = -yaw * 0.65 + 0.12; rate = 28;
+      }
+    }
+    o.x0 ??= 0; o.x1 ??= 0; o.w ??= 0;
     const m = Math.min(1, dt * rate);
     for (const q in o) J[q] = J[q] === undefined ? o[q] : lerp(J[q], o[q], m);
     this.root.position.set(p.x, p.y, p.z); this.root.rotation.y = -p.face;
@@ -176,14 +185,17 @@ class Actor {
     this.body.position.y = !up ? J.y : k < 0.15 || mark ? -low : Math.max(J.y, -low);
     this.chest.rotation.y = J.twist; this.head.rotation.set(0, -J.twist * 0.8, J.head);
     const [A, B] = this.arm, [L, R] = this.leg;
-    A.a.rotation.set(-J.o0, J.x0, J.a0, 'YXZ'); B.a.rotation.set(J.o1, 0, J.a1, 'YXZ'); A.f.rotation.z = J.f0; B.f.rotation.z = J.f1;
+    A.a.rotation.set(-J.o0, J.x0, J.a0, 'YXZ'); B.a.rotation.set(J.o1, J.x1, J.a1, 'YXZ'); A.f.rotation.z = J.f0; B.f.rotation.z = J.f1;
     L.l.rotation.set(-J.w, 0, J.l0, 'XYZ'); R.l.rotation.set(J.w, 0, J.l1, 'XYZ'); L.k.rotation.z = J.k0; R.k.rotation.z = J.k1;
     if (this.tail) this.tail.rotation.z = -0.4 - k * 0.7 + s * 0.15;
 
     const h = p.human; this.ring.visible = this.arrow.visible = !!h;
     if (h) {
       this.ring.material.color.set(PCOL[h.slot]); this.arrow.material.color.set(PCOL[h.slot]);
-      this.ring.position.set(p.x, 0.05, p.z);
+      // while the disc flies the ring is exactly your reach: disc shadow inside the ring means you can touch it
+      const fly = g.disc.state === 'air', dive = p.st === 'dive', want = !fly ? 1 : (dive ? REACH.dive : p.st === 'air' ? REACH.air : REACH.run) / 0.92, a = dive ? REACH.ahead : 0;
+      this.size = lerp(this.size || 1, want, Math.min(1, dt * 18)); this.ring.scale.setScalar(this.size);
+      this.ring.position.set(p.x + Math.cos(p.face) * a, 0.05, p.z + Math.sin(p.face) * a);
       this.arrow.position.set(p.x, p.y + (p.st === 'dive' || p.st === 'slide' ? 1.9 : 3.2) + Math.sin(time * 5) * 0.08, p.z); this.arrow.rotation.y = time * 2;
     }
   }
@@ -314,6 +326,7 @@ export class View {
     this.spot = new T.Mesh(new T.RingGeometry(0.75, 0.95, 40).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.85, depthWrite: false })); this.spot.renderOrder = 2; s.add(this.spot);
     this.glow = new T.Mesh(new T.CircleGeometry(0.4, 24).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: '#143018', transparent: true, opacity: 0.5, depthWrite: false })); this.glow.renderOrder = 2; s.add(this.glow);
     this.target = new T.Mesh(new T.RingGeometry(0.88, 1, 48).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: '#ffe14a', transparent: true, opacity: 0.95, depthWrite: false })); this.target.renderOrder = 2; s.add(this.target);
+    this.flash = { t: 9, p: null, m: new T.Mesh(new T.RingGeometry(0.72, 1, 40).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ transparent: true, depthWrite: false })) }; this.flash.m.renderOrder = 2; this.flash.m.visible = false; s.add(this.flash.m);
     // ribbon behind the disc
     this.TN = 26; this.trailPts = [];
     const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array(this.TN * 6), 3)); g.setAttribute('color', new T.BufferAttribute(new Float32Array(this.TN * 8), 4));
@@ -356,6 +369,9 @@ export class View {
 
   event(e) {
     const p = e.p;
+    // who touched it: a flash in their colour, white sparks when it was only tipped
+    if (/^(catch|sky|layoutCatch|interception|layoutD|block)$/.test(e.type) && p) { const f = this.flash; f.t = 0; f.p = p; f.big = e.type === 'interception' || e.type === 'layoutD'; f.m.material.color.set(TEAMS[p.team].color); }
+    if (e.type === 'tip') this.burst(p.x, 1.4, p.z, ['#ffffff', '#ffe14a'], 14, 4, 4, 0.7);
     if (e.type === 'thud') { this.burst(p.x, 0.15, p.z, ['#3f8f3a', '#6b4a2a', '#7ccb55'], 22, 4, 2.4, 0.7); this.shake = Math.max(this.shake, 0.18); }
     if (e.type === 'layoutCatch' || e.type === 'layoutD') { this.shake = 0.4; this.burst(p.x, 1, p.z, ['#fff3a0', '#ffffff'], 24, 5, 4, 0.8); }
     if (e.type === 'goal') { for (let i = 0; i < 6; i++) this.burst(p.x + rnd(-6, 6), 1, p.z + rnd(-5, 5), [TEAMS[e.team].color, TEAMS[e.team].trim, '#ffd23e'], 50, 12, 4, 1.4); this.shake = 0.35; }
@@ -370,9 +386,11 @@ export class View {
     if (d.state === 'held') {
       const a = this.actors[d.holder.id]; s.updateMatrixWorld(); a.arm[0].h.getWorldPosition(this.disc.position);
       this.disc.position.y += 0.03; this.disc.rotation.set(0, 0, 0.1);
+      const c = d.holder.catchT; if (c < 0.12 && this.lastDisc) this.disc.position.lerpVectors(this.lastDisc, this.disc.position, Math.min(1, c / 0.12)); // glides into the hand
     } else {
       this.disc.position.set(d.x, Math.max(0.06, d.y), d.z);
       const v = Math.hypot(d.vx, d.vz) || 1, bank = -d.curve * 0.7 * (d.state === 'air');
+      (this.lastDisc ||= new T.Vector3()).copy(this.disc.position);
       this.disc.rotation.set((-d.vx / v) * bank, time * 25 * (d.state === 'air'), (-d.vz / v) * bank);
     }
     const dp = this.disc.position; this.glow.visible = d.state === 'air'; this.glow.position.set(dp.x, 0.045, dp.z);
@@ -381,6 +399,7 @@ export class View {
       const e = d.state === 'air' ? d.path.at(-1) : d; this.spot.position.set(e.x, 0.055, e.z); this.spot.scale.setScalar(1 + Math.sin(time * 9) * 0.12);
       this.spot.material.color.set(g.inBounds(e.x, e.z) ? '#ffffff' : '#ff4040');
     }
+    const fl = this.flash; fl.t += dt; fl.m.visible = !!fl.p && fl.t < 0.45; if (fl.m.visible) { fl.m.position.set(fl.p.x, 0.07, fl.p.z); fl.m.scale.setScalar(0.8 + (fl.t / 0.45) * (fl.big ? 2.6 : 1.5)); fl.m.material.opacity = 1 - fl.t / 0.45; }
     this.target.visible = !!g.marker; // tutorial: stand here
     if (g.marker) { this.target.position.set(g.marker.x, 0.05, g.marker.z); this.target.scale.setScalar(g.marker.r * (1 + Math.sin(time * 5) * 0.04)); }
     // trail

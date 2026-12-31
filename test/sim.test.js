@@ -192,6 +192,16 @@ test('a fooled defender hops to the side you look at and opens the other one', (
   }
 });
 
+test('one clear rule for reach: close is caught, the edge is a tip, outside is past, for both teams', () => {
+  const pass = (team, off) => {
+    const g = scene([B]), p = g.players[team ? 3 : 1]; Object.assign(p, { x: 10, z: off, face: Math.PI });
+    g.release(g.players[0], planThrow(g.players[0], 20, 0)); const ev = run(g, 1.1, { b: {} });
+    return ['interception', 'catch', 'block'].find((k) => has(ev, k, (e) => e.p === p)) || 'past';
+  };
+  assert.deepEqual([0, 0.5, 0.8, 1.1].map((o) => pass(1, o)), ['interception', 'interception', 'block', 'past']);
+  assert.deepEqual([0, 0.5, 0.8, 1.1].map((o) => pass(0, o)), ['catch', 'catch', 'catch', 'past']);
+});
+
 test('missing the moment is fine: the power comes back down and turns green again', () => {
   const g = scene([A]); Object.assign(g.players[1], { x: 14, z: 0 }); g.players[0].aim = 0; const seen = []; let top = 0;
   run(g, 7, () => { const p = g.players[0]; top = Math.max(top, p.charge); const l = p.kind && g.humanThrow(p).lock; if (seen.at(-1) !== !!l) seen.push(!!l); return { a: { throw: true } }; });
