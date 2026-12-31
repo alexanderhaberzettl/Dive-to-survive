@@ -151,11 +151,12 @@ test('good marking by a person makes a bot hold the disc much longer', () => {
 
 test('team-mates take turns: fake one way, then sprint the other, while one stays near', () => {
   for (const size of [3, 4, 5]) {
-    const g = new Game({ size }); let runs = 0, turned = 0, near = 0, n = 0, busy = 0; const seen = new Map();
-    for (let i = 0; i < 60 * 90; i++) {
+    const g = new Game({ size }); let runs = 0, turned = 0, near = 0, held = 0, n = 0, busy = 0, who = null, since = 0; const seen = new Map();
+    for (let i = 0; i < 60 * 600; i++) {
       g.step(DT); g.drain(); const f = g.plan, h = g.disc.holder; if (g.phase !== 'live' || !h || !f || f.team !== h.team || f.at !== g.time) { seen.clear(); continue; }
       n++; busy += f.stack.filter((p) => f.runs.has(p)).length;
-      if (g.mates(h).some((m) => Math.hypot(m.x - h.x, m.z - h.z) < 13)) near++;
+      if (h !== who) { who = h; since = g.time; }
+      if (g.time - since > 2) { held++; if (g.mates(h).some((m) => Math.hypot(m.x - h.x, m.z - h.z) < 13)) near++; } // they need a moment to run up after a catch
       for (const [p, r] of f.runs) {
         const v = p.vx * (r.x - p.x) + p.vz * (r.z - p.z);
         if (g.time < r.go && r.go - g.time < 0.05 && v < 0) seen.set(p, r);
@@ -163,7 +164,7 @@ test('team-mates take turns: fake one way, then sprint the other, while one stay
       }
     }
     assert.ok(runs > 5, `${size}: ${runs} fakes`); assert.ok(turned / runs > 0.85, `${size}: ${turned}/${runs} turned`);
-    assert.ok(near / n > 0.85, `${size}: near ${near / n}`); assert.ok(busy / n < 2.2, `${size}: ${busy / n} at once`);
+    assert.ok(near / held > 0.9, `${size}: near ${near / held}`); assert.ok(busy / n < 2.2, `${size}: ${busy / n} at once`);
   }
 });
 

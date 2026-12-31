@@ -45,7 +45,7 @@ regulation (100 x 37 m) to suit 3v3 to 5v5. After a turnover in an end zone, pla
 - `src/sim.js`: rules, disc flight, movement, AI. No browser code, so tests run it in Node.
 - `src/tutorial.js`: the playable lessons.
 - `src/render.js`: Three.js scene, characters, crowd, camera.
-- `src/audio.js`: synthesised crowd and effects.
+- `src/audio.js`: synthesised crowd, effects and menu tune (no audio files).
 - `src/input.js`: keyboard halves and gamepads.
 - `src/touch.js`: on-screen controls.
 - `src/main.js`: menus, HUD, game loop.

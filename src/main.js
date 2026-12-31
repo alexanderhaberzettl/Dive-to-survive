@@ -24,12 +24,13 @@ try { view = new View($('#view')); } catch (e) { $('#fail').hidden = false; thro
 /* ---------- settings ---------- */
 
 const saved = (() => { try { return JSON.parse(localStorage.getItem('dts')) || {}; } catch { return {}; } })();
-const opts = { size: 3, target: 3, level: 'veryeasy', ...saved.opts };
+const opts = { size: 3, target: 3, level: 'veryeasy', music: 1, ...saved.opts };
 const lanes = { kb1: In.touchFirst ? -1 : 0, kb2: -1, touch1: In.touchFirst ? 0 : -1, touch2: -1, ...saved.lanes }; // device -> team, or -1 for not playing
 const save = () => { try { localStorage.setItem('dts', JSON.stringify({ opts, lanes })); } catch { /* private mode */ } };
 const OPT = {
   size: ['Players per team', [[3, '3'], [4, '4'], [5, '5']]],
   target: ['First to', [[3, '3'], [5, '5'], [7, '7'], [11, '11']]],
+  music: ['Menu music', [[1, 'On'], [0, 'Off']]],
   level: ['Computer players', [['veryeasy', 'Very easy'], ['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']]],
 };
 
@@ -47,7 +48,9 @@ function drawOpts() {
 }
 $('#lanes').onclick = (e) => { const k = e.target.dataset.k; if (!k) return; const [d, t] = k.split('|'); lanes[d] = +t; Au.initAudio(); Au.sfx.ui(); save(); drawLanes(); };
 $('#opts').onclick = (e) => { const o = e.target.dataset.o; if (!o) return; const [k, v] = o.split('|'); opts[k] = k === 'level' ? v : +v; if (k === 'size') setTimeout(() => { if (mode === 'menu' && game.size !== opts.size) { game = new Game({ size: opts.size, target: 99 }); view.setGame(game); settle = 1.5; } }, 30); // build the pitch now, so Play starts at once
-  Au.initAudio(); Au.sfx.ui(); save(); drawOpts(); };
+  Au.initAudio(); Au.sfx.ui(); if (k === 'music') Au.music(!!opts.music); save(); drawOpts(); };
+// Browsers only allow sound after the first tap or key
+for (const t of ['touchend', 'click', 'keydown']) document.addEventListener(t, () => { if (mode === 'menu') Au.initAudio(); });
 
 function drawKeys() {
   const D = [...In.devices().filter((d) => d !== 'touch2' && !d.startsWith('pad')), 'pad0'], L = D.map((d) => In.labelsFor(d)), row = (n, k) => `<tr><th>${n}</th>${L.map((l) => `<td><kbd>${l[k]}</kbd></td>`).join('')}</tr>`;
@@ -61,7 +64,7 @@ let game, drill = null, mode = 'menu', time = 0, slow = 0, wiping = false;
 const show = (id, on) => { $(id).hidden = !on; };
 
 function attract() {
-  fitScreen(); inMenu(true); setDrill(null); mode = 'menu'; In.state.playing = false; game = new Game({ size: opts.size, target: 99 }); view.setGame(game); Au.ambience(0);
+  fitScreen(); inMenu(true); setDrill(null); mode = 'menu'; In.state.playing = false; game = new Game({ size: opts.size, target: 99 }); view.setGame(game); Au.ambience(0); Au.music(!!opts.music);
   for (const i of ['#hud', '#touch', '#pause', '#end', '#ready', '#sheet']) show(i, false);
   $('#pop').className = ''; show('#menu', true); drawLanes(); drawOpts(); $('#play').focus({ preventScroll: true }); $('#menu').scrollTop = 0;
 }
@@ -78,7 +81,7 @@ function learn(id) {
   const d = new Drill({ id, team: 0, slot: 0 }); begin(d, d); coach();
 }
 function begin(g, d = null) {
-  Au.initAudio(); document.activeElement?.blur();
+  Au.music(false); Au.initAudio(); document.activeElement?.blur();
   settle = 1.5; unzoom(); inMenu(false); game = g; setDrill(d); view.setGame(game); slow = 0; $('#pop').className = ''; mode = 'play'; In.state.playing = true; hudKey = ''; hintKey = {};
   for (const i of ['#menu', '#pause', '#end', '#ready', '#sheet']) show(i, false); show('#hud', true);
   $('#hints').innerHTML = game.humans.map((h) => `<div class="hint" style="--c:${PCOL[h.slot]}"></div>`).join('');
@@ -127,7 +130,7 @@ const vp = $('meta[name=viewport]'), vp0 = vp.content;
 function unzoom() { if (!zoomed()) return; vp.content = `${vp0},maximum-scale=1`; setTimeout(() => { vp.content = vp0; }, 400); }
 window.visualViewport?.addEventListener('resize', () => { document.documentElement.classList.toggle('zoomed', zoomed()); if (busy()) unzoom(); }); // while zoomed in, two fingers may always zoom back out
 document.addEventListener('contextmenu', (e) => { if (e.target.closest('#touch, #view')) e.preventDefault(); }); // long press
-document.addEventListener('visibilitychange', () => document.hidden && pause(true));
+document.addEventListener('visibilitychange', () => { Au.hush(document.hidden); if (document.hidden) pause(true); });
 
 // Gamepads can drive the menus too: stick sideways picks a team, A or Start begins.
 const padPrev = {}; let padList = '';
@@ -209,7 +212,7 @@ function react(e) {
     case 'dive': Au.sfx.dive(); break;
     case 'thud': Au.sfx.thud(); break;
     case 'catch': Au.sfx.catch(); break;
-    case 'stall': if (e.n >= STALL_MAX - 3) Au.sfx.tick(e.n); break;
+    case 'stall': if (e.n >= STALL_MAX - 3) Au.sfx.tick(e.n >= STALL_MAX - 1); break;
     case 'pullSetup': pullPop(); Au.sfx.whistle(); break;
     // the point of the game: leave your feet and the park goes wild
     case 'layoutCatch': Au.sfx.catch(); hype(e.high ? 1.5 : 1.25); slow = calm ? 0 : 0.5; pop(e.high ? 'Superman!' : pick(['Layout!', 'Full extension!', 'What a grab!']), 'Diving catch', c, 1.7); break;
