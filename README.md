@@ -25,7 +25,7 @@ Run `npm run stamp` before committing changes to `src/`, so browsers fetch the n
 | Dive / fake a throw | H | / (the - key on German layouts) | B |
 
 On phones and tablets the controls are on screen: a stick on the left, Throw / Jump / Dive on the right. Two people can
-share the screen, half each: set "Touch 2" to a team in the menu. Sideways gives the best view. Android has a Full screen
+share the screen, half each: set "Touch 2" to a team in Match settings. Sideways gives the best view. Android has a Full screen
 button; on an iPhone, use Share > Add to Home Screen and open the game from there.
 
 Esc pauses. Tap throw for a quick pass, hold it to move the target out and let go on green, or let go while still turning to bend the disc.
@@ -45,6 +45,7 @@ regulation (100 x 37 m) to suit 3v3 to 5v5. After a turnover in an end zone, pla
 - `src/sim.js`: rules, disc flight, movement, AI. No browser code, so tests run it in Node.
 - `src/tutorial.js`: the playable lessons.
 - `src/render.js`: Three.js scene, characters, crowd, camera.
+- `src/replay.js`: remembers the last seconds and shows the best dive again after the match.
 - `src/audio.js`: synthesised crowd, effects and menu tune (no audio files).
 - `src/input.js`: keyboard halves and gamepads.
 - `src/touch.js`: on-screen controls.

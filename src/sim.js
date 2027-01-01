@@ -9,6 +9,7 @@ export const F = { ...FIELDS[3] }; // the pitch in use, set by the running game
 const GRAV = 9.8, RUN = 7.4, ACC = 24, BODY_G = 15;
 const REACT = 0.12; // nobody on defence reacts faster than this (s)
 // How far everybody reaches (m), attack and defence alike. The ring under your player shows it.
+const DIVE_EARLY = 0.35;
 export const REACH = { run: 0.95, air: 1.05, dive: 1.15, ahead: 1.05 };
 export const STALL_MAX = 7, MARK_R = 3;
 
@@ -27,8 +28,8 @@ export const LEVELS = {
   helper: { bite: 0.3, err: 0.015, react: 0.4, speed: 1.06, dive: 1, lag: 0, grab: 0.35 },
   // your side on the other levels, and matches between computers
   mate: { nerve: 0.5, freeze: 0.25, bite: 0.65, err: 0.04, react: 0.6, speed: 0.95, dive: 0.7, lag: 0.08 },
-  easy: { nerve: 0.2, freeze: 0.32, bite: 0.9, err: 0.085, react: 1.1, speed: 0.81, dive: 0.3, lag: 0.42, rash: 1.5, grab: -0.1 },
-  normal: { nerve: 0.45, freeze: 0.25, bite: 0.75, err: 0.065, react: 0.85, speed: 0.87, dive: 0.5, lag: 0.3, rash: 0.9 },
+  easy: { nerve: 0.15, freeze: 0.34, bite: 0.95, err: 0.11, react: 1.3, speed: 0.78, dive: 0.2, lag: 0.47, rash: 1.8, grab: -0.2, mark: 2.3 },
+  normal: { nerve: 0.3, freeze: 0.3, bite: 0.85, err: 0.085, react: 1.1, speed: 0.82, dive: 0.35, lag: 0.38, rash: 1.5, grab: -0.1, mark: 2.1 },
   hard: { nerve: 0.75, freeze: 0.15, bite: 0.55, err: 0.02, react: 0.35, speed: 1, dive: 0.9, lag: 0.08 },
 };
 
@@ -120,6 +121,7 @@ export class Game {
     this.dir = [1, -1]; // direction each team attacks
     this.stats = [0, 1].map(() => ({ passes: 0, layouts: 0, blocks: 0, turnovers: 0 }));
     this.events = [];
+    this.far = null; this.open = new Set(); // longest pass so far; team-mates you could throw to now
     this.players = [];
     for (let team = 0; team < 2; team++)
       for (let i = 0; i < size; i++)
@@ -127,6 +129,7 @@ export class Game {
           id: this.players.length, team, idx: i, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0,
           face: 0, st: 'run', t: 0, human: null, aim: 0, charge: 0, kind: null, swing: 0,
           noTouch: 0, ai: {}, throwT: 9, catchT: 9, fakeT: 9, tipT: 9, fakes: 0,
+          did: { goals: 0, assists: 0, blocks: 0, dives: 0 },
         });
     this.humans = humans.map((h) => ({ ...h, pid: -1, prev: {}, assist: false, grip: null }));
     for (const h of this.humans) {
@@ -180,7 +183,7 @@ export class Game {
   release(p, th) {
     const d = this.disc;
     Object.assign(d, launch(p, th), {
-      state: 'air', holder: null, thrower: p, thrTeam: p.team, age: 0, tipped: false,
+      state: 'air', holder: null, thrower: p, thrTeam: p.team, age: 0, tipped: false, from: { x: p.x, z: p.z, p },
       lastIn: { x: p.x, z: p.z }, path: null, flight: (d.flight || 0) + 1,
     });
     this.newPath();
@@ -385,6 +388,7 @@ export class Game {
     this.separate();
     this.stepDisc(dt);
     if (this.phase === 'live') this.stepStall(dt);
+    this.lookOpen();
   }
 
   manualSwitch(h) {
@@ -421,7 +425,8 @@ export class Game {
       if (!holding && this.marking(p)) p.face += angDiff(Math.atan2(d.z - p.z, d.x - p.x), p.face) * Math.min(1, dt * 12); // square up to the thrower
       else if (!holding && v > 0.6) p.face += angDiff(Math.atan2(p.vz, p.vx), p.face) * Math.min(1, dt * 12);
       else if (!holding && this.phase === 'live') p.face += angDiff(Math.atan2(d.z - p.z, d.x - p.x), p.face) * Math.min(1, dt * 8);
-      if (!holding && cmd.dive) this.startDive(p, cmd);
+      if (!holding && p.human && this.timeDive(p, cmd, dt)) { /* in the air */ }
+      else if (!holding && !p.human && cmd.dive) this.startDive(p, cmd);
       else if (!holding && cmd.jump) { p.st = 'air'; p.t = 0; p.vy = 6.4; this.emit('jump', { p }); }
     } else if (p.st === 'air') {
       p.vx += cmd.mx * 6 * dt; p.vz += cmd.mz * 6 * dt;
@@ -456,6 +461,50 @@ export class Game {
   }
   endDive(p) {
     if (!p.diveHit && p.diveMin < 1.3) this.emit('diveMiss', { p });
+  }
+  // Which way to dive, leaving the ground in `wait` seconds, to get both hands on the disc. Null if it cannot work.
+  diveAim(p, wait = 0) {
+    const d = this.disc; if (d.state !== 'air' || d.pull) return null;
+    const x = p.x + p.vx * wait, z = p.z + p.vz * wait, v = clamp(hyp(p.vx, p.vz) + 3.6, 7, 11), up = p.st === 'air' ? Math.max(p.vy, 0) + 1.6 : 3.1;
+    let best = null;
+    for (let tau = 0.06; tau < 0.5; tau += 0.03) {
+      const q = this.discAt(this.time + wait + tau); if (!q || q.y < 0.05) break;
+      const y = p.y + up * tau - (BODY_G / 2) * tau * tau; if (y < 0 && tau > 0.2) break;
+      if (q.y > y + 1.45 || !this.inBounds(q.x, q.z)) continue;
+      const off = Math.abs(hyp(q.x - x, q.z - z) - v * tau - REACH.ahead);
+      if (off < 0.9 && (!best || off < best.off)) best = { a: Math.atan2(q.z - z, q.x - x), off, tau };
+    }
+    return best;
+  }
+  // The moment to dive: running would be too late, or an opponent is there too and a dive gets there clearly first.
+  diveOn(p, wait = 0) {
+    const d = this.disc; if (d.state !== 'air' || d.pull || this.phase !== 'live' || p.st !== 'run' || p.noTouch > 0 || (p === d.thrower && !d.tipped)) return null;
+    const f = this.diveAim(p, wait); if (!f) return null;
+    let on = 9; // when running gets you there
+    for (let t = 0; t < 0.8; t += 0.05) { const q = this.discAt(this.time + t); if (q && q.y < 2.3 && hyp(q.x - p.x - p.vx * 0.05, q.z - p.z - p.vz * 0.05) < 0.9 + RUN * t * 0.92) { on = t; break; } }
+    if (on === 9) return p.team === d.thrTeam && this.intercept(p).slack > 0.05 ? null : f;
+    if (on < wait + f.tau + 0.1) return null;
+    const q = this.discAt(this.time + wait + f.tau);
+    return this.foes(p).some((o) => hyp(o.x + o.vx * f.tau - q.x, o.z + o.vz * f.tau - q.z) < 2) ? f : null;
+  }
+  // Shown to people a moment early, because they need time to react. Pressed then, the dive waits for the right step.
+  diveCue(p) {
+    if (this.time < (p.cueAt || 0)) return p.cue; p.cueAt = this.time + 0.04;
+    let on = !!this.diveOn(p);
+    for (let w = 0.1; !on && w < DIVE_EARLY; w += 0.1) on = !!this.diveOn(p, w);
+    return (p.cue = on);
+  }
+  // A person's dive goes for the disc when they roughly aim at it. Pressed a touch too early, it waits for the right step.
+  timeDive(p, cmd, dt) {
+    if (cmd.dive) p.diveWant = DIVE_EARLY;
+    if (!(p.diveWant > 0)) return false;
+    const m = hyp(cmd.mx, cmd.mz), fits = (f) => f && (m < 0.3 || Math.abs(angDiff(f.a, Math.atan2(cmd.mz, cmd.mx))) < 0.9);
+    const now = this.diveAim(p); let later = false;
+    if (!fits(now)) for (let w = 0.04; w < p.diveWant; w += 0.04) if (fits(this.diveAim(p, w))) { later = true; break; }
+    p.diveWant -= dt;
+    if (later) return false;
+    p.diveWant = 0; this.startDive(p, fits(now) ? { mx: Math.cos(now.a), mz: Math.sin(now.a) } : cmd);
+    return true;
   }
 
   separate() {
@@ -524,10 +573,11 @@ export class Game {
   reach(p, ahead = 0) {
     const d = this.disc, def = p.team !== d.thrTeam;
     let x = p.x + p.vx * ahead, z = p.z + p.vz * ahead, r, lo, hi;
+    const py = Math.max(0, p.y + p.vy * ahead * 1.5); // a diver sinks: the disc must not slip over their hands while we wait for the perfect moment
     if (p.st === 'run') { r = def && d.age < 0.35 ? (p.human ? 0.7 : 0.55) : REACH.run; lo = 0.05; hi = 2.3; } // right at the release there is no time to react
-    else if (p.st === 'air') { r = REACH.air; lo = p.y + 0.5; hi = p.y + 2.6; }
+    else if (p.st === 'air') { r = REACH.air; lo = py + 0.5; hi = py + 2.6; }
     else if (p.st === 'dive' || (p.st === 'slide' && p.t < 0.12)) {
-      x += Math.cos(p.face) * REACH.ahead; z += Math.sin(p.face) * REACH.ahead; r = REACH.dive; lo = 0; hi = p.y + 1.5;
+      x += Math.cos(p.face) * REACH.ahead; z += Math.sin(p.face) * REACH.ahead; r = REACH.dive; lo = 0; hi = py + 1.5;
     } else return null;
     if (def && !p.human && d.age >= 0.35) r += this.skill(p).grab || 0;
     const q = hyp(d.x + d.vx * ahead - x, d.z + d.vz * ahead - z), y = d.y + d.vy * ahead;
@@ -535,11 +585,16 @@ export class Game {
     return q < r && y >= lo && y <= hi ? q / r : null;
   }
 
+  // Player of the match: whoever did most, and the winners' player if it is level.
+  best() {
+    const won = this.score[0] > this.score[1] ? 0 : 1, v = (p) => p.did.goals * 3 + p.did.assists * 3 + p.did.blocks * 2 + p.did.dives * 2 + (p.team === won ? 1.5 : 0);
+    return [...this.players].sort((a, b) => v(b) - v(a))[0];
+  }
   touch(p, q) {
     const d = this.disc, def = p.team !== d.thrTeam, diving = p.st === 'dive' || p.st === 'slide';
-    if (diving) p.diveHit = true;
+    if (diving) { p.diveHit = true; p.did.dives++; }
     if (def && !d.pull) {
-      this.stats[p.team].blocks++;
+      this.stats[p.team].blocks++; p.did.blocks++;
       const clean = d.age > 0.35 && q < (diving ? 0.5 : 0.65); // well within reach: caught. Only fingertips: tipped
       if (diving) { this.stats[p.team].layouts++; this.emit('layoutD', { p, caught: clean, high: p.high }); }
       else this.emit(clean ? 'interception' : 'block', { p });
@@ -579,12 +634,15 @@ export class Game {
     }
     this.stall = 0; d.pull = false;
     const s = this.dir[p.team], callahan = p.team !== was;
-    if (!pull && !callahan) this.stats[p.team].passes++;
+    if (!pull && !callahan) {
+      this.stats[p.team].passes++;
+      const m = d.from ? hyp(p.x - d.from.x, p.z - d.from.z) : 0; if (m > (this.far?.m || 0)) this.far = { m, p: d.from.p };
+    }
     if (!pull && callahan) { this.stats[was].turnovers++; }
     this.poss = p.team;
     const lead = p.st === 'dive' || p.st === 'slide' ? Math.cos(p.face) * 1.2 : 0; // in a layout the hands land first
     if (!pull && Math.max(p.x * s, (p.x + lead) * s) > F.G) {
-      this.score[p.team]++; this.scorer = p.team; this.phase = 'goal'; this.phaseT = 0;
+      this.score[p.team]++; p.did.goals++; if (!callahan && d.thrower) d.thrower.did.assists++; this.scorer = p.team; this.phase = 'goal'; this.phaseT = 0;
       this.emit('goal', { p, team: p.team, callahan });
     } else if (callahan && !pull) this.emit('turnover', { reason: 'interception', team: p.team });
   }
@@ -696,19 +754,17 @@ export class Game {
 
     if (d.age < 0.3 && !off) return; // nobody reacts instantly
     if (p.human) return; // steering help only: jumping and diving is the human's call
-    const nerve = p.ai.diveRoll < this.skill(p).dive * (d.tipped ? 0.25 : off ? 1.3 : 0.45) && ic.slack < (off ? 0.02 : -0.06);
+    const nerve = p.ai.diveRoll < this.skill(p).dive * (d.tipped ? 0.4 : off ? 1.3 : 0.55);
     for (let tau = 0.08; tau <= 0.5; tau += 0.07) {
       const q = this.discAt(this.time + tau); if (!q) break;
       const dx = q.x - p.x, dz = q.z - p.z, r = hyp(dx, dz);
       if (q.y > 2.35 && q.y < 3.6 && r < 0.8 + hyp(p.vx, p.vz) * tau && tau > 0.12 && tau < 0.32 && p.st === 'run') { cmd.jump = true; return; }
-      const run = 0.8 + RUN * tau * 0.95, dive = 1.9 + Math.min(11, hyp(p.vx, p.vz) + 3.6) * tau;
-      if (nerve && q.y < 1.5 && q.y > 0.05 && r > run && r < dive && tau > 0.15) {
-        // only leave your feet if nobody on your side has it covered
-        if (mates.some((m) => hyp(m.x - q.x, m.z - q.z) < 1)) return;
-        if (!this.inBounds(q.x, q.z)) return;
-        cmd.mx = dx / r; cmd.mz = dz / r; cmd.dive = true; return;
-      }
     }
+    if (!nerve || p.st !== 'run') return;
+    const f = this.diveOn(p); if (!f || f.off > 0.7) return;
+    const q = this.discAt(this.time + f.tau); // only leave your feet if nobody on your side has it covered
+    if (mates.some((m) => hyp(m.x - q.x, m.z - q.z) < 1)) return;
+    cmd.mx = Math.cos(f.a); cmd.mz = Math.sin(f.a); cmd.dive = true;
   }
 
   // Attack plan: one player stays near the thrower as the easy pass, the others wait in a
@@ -856,6 +912,16 @@ export class Game {
   }
 
   // How safe is this throw? Smallest gap (m) any defender has to the disc before it arrives.
+  // Easier levels point out who a straight throw would reach right now.
+  lookOpen() {
+    if (this.time < (this.nextOpen || 0)) return; this.nextOpen = this.time + 0.12;
+    const d = this.disc, p = d.state === 'held' && d.holder, was = this.open; this.open = new Set();
+    if (!p?.human || p.pending || this.phase !== 'live' || !/easy/.test(this.level)) return;
+    for (const m of this.mates(p)) {
+      const th = this.lead(p, m, 'flat'), far = hyp(th.tx - p.x, th.tz - p.z);
+      if (far > 4 && far < 26 && this.safety(p, th) > (was.has(m) ? 0.1 : 0.45)) this.open.add(m);
+    }
+  }
   safety(p, th) {
     const path = pathOf(launch(p, th)), foes = this.foes(p);
     let gap = 9;
@@ -884,6 +950,7 @@ export class Game {
     const shut = (th) => (mk ? Math.max(0, 1 - Math.abs(angDiff(th.ang, Math.atan2(mk.z - p.z, mk.x - p.x))) / 1.3) : 0);
     a.hold = (a.hold || 0) + dt;
     if (mk) a.froze ??= Math.random() < (sk.freeze || 0);
+    a.nerves ??= Math.random() < 0.75; const panic = mk && a.nerves && this.stall > STALL_MAX - 2.4; // most would rather throw it away than be counted out
     if (this.phase === 'pull') {
       p.charge = clamp((this.phaseT - 1.2) / 0.9, 0, 1); p.kind = p.charge > 0 ? 'flat' : null;
       if (p.charge >= 1) this.release(p, planThrow(p, s * rnd(F.G - 5, F.G + 3), rnd(-7, 7), 'pull', rnd(-0.3, 0.3)));
@@ -894,9 +961,9 @@ export class Game {
       if ((a.wind -= dt) <= 0) {
         const th = this.lead(p, a.th.to, a.th.kind, a.th.curve); a.th = null;
         // you moved into the way during the wind-up: pull it back
-        if (mk && shut(th) > 0.55 && Math.random() < 0.2 + press * 0.2) { p.fakeT = 0; a.next = this.time + 0.35; return; }
+        if (mk && !panic && shut(th) > 0.55 && Math.random() < 0.2 + press * 0.2) { p.fakeT = 0; a.next = this.time + 0.35; return; }
         if (this.stall < STALL_MAX - 2 && !sk.rash && this.safety(p, th) < -0.35) { a.next = this.time + 0.1; return; } // lane closed: hold on to it
-        th.ang += (rnd(-1, 1) + rnd(-1, 1)) * sk.err * (this.stall > STALL_MAX - 2.5 ? 1.6 : 1) * (1 + press); th.speed *= 1 + rnd(-1, 1) * sk.err;
+        th.ang += (rnd(-1, 1) + rnd(-1, 1)) * sk.err * (panic ? 2.5 : this.stall > STALL_MAX - 2.5 ? 1.6 : 1) * (1 + press); th.speed *= 1 + rnd(-1, 1) * sk.err;
         this.release(p, th);
       }
       return;
@@ -905,7 +972,7 @@ export class Game {
     if (hyp(p.vx, p.vz) < 1) { p.face += angDiff((s > 0 ? 0 : Math.PI) + Math.sin(this.time * 2.2) * 0.8, p.face) * Math.min(1, dt * 6); p.aim = p.face; }
     if (a.hold < sk.react || p.st !== 'run' || (a.next || 0) > this.time) return;
     a.next = this.time + 0.18;
-    if (mk && a.froze) { // nothing on: looks around and pumps, but keeps the disc until you leave
+    if (mk && a.froze && !panic) { // nothing on: looks around and pumps, but keeps the disc until you leave
       if (Math.random() < 0.13) p.fakeT = 0;
       return;
     }
@@ -924,7 +991,7 @@ export class Game {
       }
     }
     const hurry = Math.max(a.hold * 0.8 - 1, (this.stall - 1) * 1.4) * 0.42;
-    if (best && bv > 1.1 + press * 0.3 - hurry) { a.th = best; a.wind = 0.22; p.kind = 'flat'; }
+    if (best && (panic || bv > 1.1 + press * 0.3 - hurry)) { a.th = best; a.wind = 0.22; p.kind = 'flat'; }
   }
 
   partyMove(p, cmd) {

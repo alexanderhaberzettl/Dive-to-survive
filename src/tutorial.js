@@ -58,7 +58,7 @@ export const LESSONS = [
     },
   },
   {
-    title: 'Dive', button: 'dive', speed: 0.6, text: 'Now the good part. Run right with {move}. When the disc crosses just out of reach, press {dive}!', at: { 0: [-10, 2], 1: [8, 11] }, holder: 1,
+    title: 'Dive', button: 'dive', speed: 0.6, text: 'Now the good part. Run right with {move}. When "Dive!" appears over your head, press {dive}!', at: { 0: [-10, 2], 1: [8, 11] }, holder: 1,
     setup: (g) => { g.marker = null; g.n = 0; },
     run: (g) => { // thrown so that it always comes down a step too far away for a runner
       const p = g.me(), m = g.players[1]; if (!g.disc.holder || p.x < -6 || p.vx < 5) return;

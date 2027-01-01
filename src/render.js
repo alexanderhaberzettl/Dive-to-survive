@@ -6,6 +6,15 @@ export const TEAMS = [
   { name: 'Treasure Divers', color: '#1398d6', dark: '#0b3f66', trim: '#fff1cf' },
   { name: 'Flying Flamingos', color: '#ff4fa3', dark: '#8a1457', trim: '#fff0f7' },
 ];
+const NUM = [7, 23, 4, 88, 11, 42, 9, 31];
+export const numberOf = (p) => NUM[(p.team * 4 + p.idx) % 8];
+// The four places to play. tint colours the grass, sky runs from top to horizon.
+export const PLACES = {
+  park: { sky: ['#2f8fd8', '#9bdcf2', '#ffeec2'], fog: '#c9ebdf', sun: ['#ffe9bd', 2.5, -16, 34, 20], air: ['#dff3ff', '#6d8a4a', 1.9], tint: '#ffffff', far: '#4c9f45', cloud: '#ffffff' },
+  evening: { sky: ['#3a3f8f', '#e0708a', '#ffc27a'], fog: '#e8a08c', sun: ['#ffbe85', 2.9, -30, 22, 12], air: ['#e6d8ff', '#8a7a68', 1.9], tint: '#ffffff', far: '#4f8a46', cloud: '#ffc4ae' },
+  rain: { sky: ['#5f7482', '#8ea3ad', '#b9c7c9'], fog: '#a3b5b6', sun: ['#e6eef5', 1.5, -8, 36, 14], air: ['#dbe8f0', '#6d8475', 2.3], tint: '#dbeae2', far: '#3f7f52', cloud: '#7d8d98', rain: true },
+  beach: { sky: ['#1b8fe0', '#8fe0f5', '#f3fbe8'], fog: '#d5f0ee', sun: ['#fff3e0', 2.1, -14, 36, 18], air: ['#f2f8ff', '#b99c72', 1.6], tint: '#fbeedd', far: '#dfc08c', cloud: '#ffffff', beach: true },
+};
 export const PCOL = ['#ffe14a', '#5cf2c8', '#ff8a2b', '#ffffff'];
 
 const lerp = (a, b, k) => a + (b - a) * k;
@@ -70,6 +79,10 @@ function disc3d() {
   return g;
 }
 
+const FREE = new T.RingGeometry(0.62, 0.9, 32).rotateX(-Math.PI / 2), FREE_EDGE = new T.RingGeometry(0.55, 0.98, 32).rotateX(-Math.PI / 2).translate(0, -0.005, 0);
+const RING_EDGE = new T.RingGeometry(0.67, 0.97, 36).rotateX(-Math.PI / 2).translate(0, -0.005, 0);
+const freeMat = new T.MeshBasicMaterial({ color: '#8dff5a', transparent: true, depthWrite: false }), edgeMat = new T.MeshBasicMaterial({ color: INK, transparent: true, opacity: 0.55, depthWrite: false });
+
 class Actor {
   constructor(scene, p) {
     const t = TEAMS[p.team], n = p.team * 4 + p.idx, skin = SKIN[(n * 5 + p.team) % 6], hair = HAIR[(n * 7 + 2) % 6];
@@ -83,7 +96,7 @@ class Actor {
       map: canvasTex(96, 96, (c) => {
         c.font = '900 84px "Lilita One", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
         c.lineWidth = 12; c.strokeStyle = t.dark; c.fillStyle = t.trim;
-        const s = String([7, 23, 4, 88, 11, 42, 9, 31][n % 8]); c.strokeText(s, 48, 52); c.fillText(s, 48, 52);
+        const s = String(NUM[n % 8]); c.strokeText(s, 48, 52); c.fillText(s, 48, 52);
       }),
     });
     for (const s of [1, -1]) {
@@ -121,9 +134,11 @@ class Actor {
     }
     // marker for human players
     this.ring = new T.Mesh(new T.RingGeometry(0.72, 0.92, 36).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ transparent: true, depthWrite: false }));
-    this.ring.renderOrder = 2; scene.add(this.ring);
+    this.ring.renderOrder = 2; this.ring.add(new T.Mesh(RING_EDGE, edgeMat)); scene.add(this.ring);
     this.arrow = new T.Mesh(new T.ConeGeometry(0.24, 0.42, 4).rotateX(Math.PI), new T.MeshBasicMaterial());
     this.arrow.add(new T.Mesh(this.arrow.geometry, ink)); scene.add(this.arrow);
+    // easier levels: this team-mate is free
+    this.free = new T.Mesh(FREE, freeMat); this.free.add(new T.Mesh(FREE_EDGE, edgeMat)); this.free.renderOrder = 2; this.free.visible = false; scene.add(this.free);
     this.phase = Math.random() * 6; this.j = {};
   }
 
@@ -189,32 +204,33 @@ class Actor {
     L.l.rotation.set(-J.w, 0, J.l0, 'XYZ'); R.l.rotation.set(J.w, 0, J.l1, 'XYZ'); L.k.rotation.z = J.k0; R.k.rotation.z = J.k1;
     if (this.tail) this.tail.rotation.z = -0.4 - k * 0.7 + s * 0.15;
 
-    const h = p.human; this.ring.visible = this.arrow.visible = !!h;
+    const open = g.open.has(p); this.free.visible = open; if (open) { this.free.position.set(p.x, 0.05, p.z); this.free.scale.setScalar(1 + Math.sin(time * 7) * 0.08); }
+    const h = p.human; this.ring.visible = this.arrow.visible = !!h; this.cue = !!h && g.diveCue(p);
     if (h) {
-      this.ring.material.color.set(PCOL[h.slot]); this.arrow.material.color.set(PCOL[h.slot]);
+      this.ring.material.color.set(this.cue ? '#ff5a1f' : PCOL[h.slot]); this.arrow.material.color.set(PCOL[h.slot]);
       // while the disc flies the ring is exactly your reach: disc shadow inside the ring means you can touch it
       const fly = g.disc.state === 'air', dive = p.st === 'dive', want = !fly ? 1 : (dive ? REACH.dive : p.st === 'air' ? REACH.air : REACH.run) / 0.92, a = dive ? REACH.ahead : 0;
-      this.size = lerp(this.size || 1, want, Math.min(1, dt * 18)); this.ring.scale.setScalar(this.size);
+      this.size = lerp(this.size || 1, want, Math.min(1, dt * 18)); this.ring.scale.setScalar(this.size * (this.cue ? 1.25 + Math.sin(time * 24) * 0.1 : 1));
       this.ring.position.set(p.x + Math.cos(p.face) * a, 0.05, p.z + Math.sin(p.face) * a);
       this.arrow.position.set(p.x, p.y + (p.st === 'dive' || p.st === 'slide' ? 1.9 : 3.2) + Math.sin(time * 5) * 0.08, p.z); this.arrow.rotation.y = time * 2;
     }
   }
-  dispose(scene) { scene.remove(this.root, this.ring, this.arrow); this.root.traverse((m) => m.material?.map?.dispose()); }
+  dispose(scene) { scene.remove(this.root, this.ring, this.arrow, this.free); this.root.traverse((m) => m.material?.map?.dispose()); }
 }
 
 /* ---------- the park ---------- */
 
-function pitchTexture() {
+function pitchTexture(sand) {
   const W = 2 * F.L + 24, H = 2 * F.W + 24, S = Math.min(32, Math.floor(3200 / W)), n = Math.round(F.L / 2), w4 = (2 * F.L) / n;
   return canvasTex(W * S, H * S, (c, w, h) => {
-    c.fillStyle = '#4fa646'; c.fillRect(0, 0, w, h);
+    c.fillStyle = sand ? '#edcf94' : '#4fa646'; c.fillRect(0, 0, w, h);
     const X = (x) => (x + W / 2) * S, Z = (z) => (z + H / 2) * S;
-    for (let i = 0; i < n; i++) { c.fillStyle = i % 2 ? '#62b84f' : '#57ad49'; c.fillRect(X(-F.L + i * w4), Z(-F.W), w4 * S + 1, 2 * F.W * S); }
+    for (let i = 0; i < n; i++) { c.fillStyle = sand ? (i % 2 ? '#f6dda6' : '#f1d498') : i % 2 ? '#62b84f' : '#57ad49'; c.fillRect(X(-F.L + i * w4), Z(-F.W), w4 * S + 1, 2 * F.W * S); }
     for (let i = 0; i < 15000; i++) { // brushy grass strokes
-      c.strokeStyle = ['#ffffff14', '#1c5a2f1c', '#e6ff8a18'][i % 3]; c.lineWidth = rnd(1.5, 4);
-      const x = rnd(0, w), y = rnd(0, h); c.beginPath(); c.moveTo(x, y); c.lineTo(x + rnd(-5, 5), y - rnd(8, 24)); c.stroke();
+      c.strokeStyle = (sand ? ['#ffffff30', '#b98a4a26', '#a8783a1f'] : ['#ffffff14', '#1c5a2f1c', '#e6ff8a18'])[i % 3]; c.lineWidth = rnd(1.5, 4);
+      const x = rnd(0, w), y = rnd(0, h); c.beginPath(); c.moveTo(x, y); if (sand) c.quadraticCurveTo(x + 8, y - 4, x + rnd(12, 22), y); else c.lineTo(x + rnd(-5, 5), y - rnd(8, 24)); c.stroke();
     }
-    c.strokeStyle = '#fdfdf2'; c.lineWidth = 6; c.lineJoin = 'round';
+    c.strokeStyle = sand ? '#2b6cb0' : '#fdfdf2'; c.lineWidth = 6; c.lineJoin = 'round';
     c.strokeRect(X(-F.L), Z(-F.W), 2 * F.L * S, 2 * F.W * S);
     c.beginPath(); for (const s of [1, -1]) { c.moveTo(X(s * F.G), Z(-F.W)); c.lineTo(X(s * F.G), Z(F.W)); } c.stroke();
     for (const s of [1, -1]) { const x = X(s * (F.G - F.BRICK)), z = Z(0); c.beginPath(); c.moveTo(x - 14, z - 14); c.lineTo(x + 14, z + 14); c.moveTo(x + 14, z - 14); c.lineTo(x - 14, z + 14); c.stroke(); }
@@ -234,15 +250,14 @@ export class View {
     const small = matchMedia('(pointer: coarse)').matches;
     this.ratio = Math.min(devicePixelRatio, small ? 1.5 : 2); r.setPixelRatio(this.ratio); r.shadowMap.enabled = true; r.shadowMap.type = T.PCFShadowMap;
     const s = (this.scene = new T.Scene());
-    s.background = canvasTex(8, 256, (c) => { const g = c.createLinearGradient(0, 0, 0, 256); g.addColorStop(0, '#2f8fd8'); g.addColorStop(0.6, '#9bdcf2'); g.addColorStop(1, '#ffeec2'); c.fillStyle = g; c.fillRect(0, 0, 8, 256); });
-    s.fog = new T.Fog('#c9ebdf', 60, 150);
+    s.fog = new T.Fog('#c9ebdf', 60, 150); this.skies = {};
     this.cam = new T.PerspectiveCamera(30, 1, 1, 260); this.focus = { x: 0, z: 0, d: 40 };
-    s.add(new T.HemisphereLight('#dff3ff', '#6d8a4a', 1.9));
+    s.add((this.air = new T.HemisphereLight('#dff3ff', '#6d8a4a', 1.9)));
     const sun = (this.sun = new T.DirectionalLight('#ffe9bd', 2.5)); sun.castShadow = true; sun.shadow.mapSize.setScalar(small ? 1024 : 2048);
     Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 24, bottom: -24, near: 5, far: 90 }); sun.shadow.bias = -0.0008; sun.shadow.normalBias = 0.03;
     s.add(sun, sun.target);
     this.actors = []; this.hype = 0; this.shake = 0;
-    this.buildPark(); this.buildFx();
+    this.placeName = 'park'; this.place = PLACES.park; this.buildPark(); this.buildFx(); this.setPlace('park');
     this.resize(); new ResizeObserver(() => this.resize()).observe(canvas);
   }
 
@@ -256,8 +271,10 @@ export class View {
   buildPark() {
     // built again whenever the pitch size changes
     const old = this.park, s = (this.park = new T.Group()); this.scene.add(s); this.built = F.L;
-    const far = new T.Mesh(new T.PlaneGeometry(400, 300).rotateX(-Math.PI / 2), toon('#4c9f45')); far.position.y = -0.06; far.receiveShadow = true;
-    const pitch = new T.Mesh(new T.PlaneGeometry(2 * F.L + 24, 2 * F.W + 24).rotateX(-Math.PI / 2), new T.MeshToonMaterial({ map: pitchTexture(), gradientMap: ramp })); pitch.receiveShadow = true;
+    const far = new T.Mesh(new T.PlaneGeometry(400, 300).rotateX(-Math.PI / 2), toon('#4c9f45', {})); far.position.y = -0.06; far.receiveShadow = true;
+    const pitch = new T.Mesh(new T.PlaneGeometry(2 * F.L + 24, 2 * F.W + 24).rotateX(-Math.PI / 2), new T.MeshToonMaterial({ gradientMap: ramp })); pitch.receiveShadow = true;
+    Object.values(this.grounds || {}).forEach((t) => t.dispose()); this.grounds = {}; this.far = far; this.pitch = pitch; this.wood = group(s); this.shore = group(s);
+    pitch.material.map = this.ground();
     s.add(far, pitch);
     // End zones are tinted in the colour of the team that scores there.
     this.zones = [1, -1].map((d) => {
@@ -301,14 +318,24 @@ export class View {
     const leaf = [new T.IcosahedronGeometry(2.6, 1), new T.ConeGeometry(2, 6, 9)], trunk = new T.CylinderGeometry(0.35, 0.5, 3, 8);
     for (let i = 0; i < 46; i++) {
       const x = -101 + i * 4.5 + rnd(-1, 1), z = -F.W - 20 - rnd(0, 12), k = rnd(0.8, 1.7), q = i % 3 === 0 ? 1 : 0;
-      const t = group(s, x, 0, z); t.scale.setScalar(k); part(trunk, '#6e4527', t, 0, 1.5, 0, false);
+      const t = group(this.wood, x, 0, z); t.scale.setScalar(k); part(trunk, '#6e4527', t, 0, 1.5, 0, false);
       const l = part(leaf[q], ['#2f8a4a', '#3b9d4a', '#73b53f', '#e0a03a'][Math.floor(rnd(0, 3.3))], t, 0, q ? 5 : 4.3, 0); if (!q) part(leaf[0], '#4cab4e', t, 1.4, 3.6, 0.6).scale.setScalar(0.6); l.rotation.y = rnd(0, 6);
     }
-    for (let i = 0; i < 7; i++) { const h = part(new T.SphereGeometry(20, 24, 12), i % 2 ? '#7cc38a' : '#8fd09a', s, -100 + i * 34, -8, -86 - (i % 3) * 8, false); h.scale.set(1.6, 1, 1); h.castShadow = false; }
-    this.clouds = [];
+    for (let i = 0; i < 7; i++) { const h = part(new T.SphereGeometry(20, 24, 12), i % 2 ? '#7cc38a' : '#8fd09a', this.wood, -100 + i * 34, -8, -86 - (i % 3) * 8, false); h.scale.set(1.6, 1, 1); h.castShadow = false; }
+    // beach: sea, palms, parasols and a few sails
+    const sea = new T.Mesh(new T.PlaneGeometry(400, 130).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: '#2fb4d6' })), foam = new T.Mesh(new T.PlaneGeometry(400, 1.6).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: '#ffffff' }));
+    const edge = -F.W - 33; sea.position.set(0, 0, edge - 65); foam.position.set(0, 0.02, edge); this.foam = foam; this.shore.add(sea, foam);
+    const frond = new T.ConeGeometry(0.5, 3.6, 4).translate(0, 1.8, 0).scale(1, 1, 0.3), stem = new T.CylinderGeometry(0.22, 0.4, 7, 7), shade = new T.ConeGeometry(2, 0.9, 8), pole = new T.CylinderGeometry(0.07, 0.07, 3, 5), sail = new T.ConeGeometry(2, 6, 3), hull = new T.BoxGeometry(5, 0.9, 1.4);
+    for (let i = 0; i < 17; i++) {
+      const x = -96 + i * 12 + rnd(-2, 2), t = group(this.shore, x, 0, -F.W - 19 - rnd(0, 8)); t.scale.setScalar(rnd(0.9, 1.35)); t.rotation.z = rnd(-0.14, 0.14);
+      if (i % 3 === 1) { part(pole, '#ffffff', t, 0, 1.5, 0, false); part(shade, ['#ff4f79', '#ffd23e', '#22b8a0'][i % 4 % 3], t, 0, 3.1, 0); continue; }
+      part(stem, '#a87a4c', t, 0, 3.5, 0, false); for (let j = 0; j < 7; j++) { const f = part(frond, j % 2 ? '#3b9d4a' : '#55b552', t, 0, 7, 0, false); f.rotation.set(0, (j / 7) * 6.28, -1.75, 'YXZ'); }
+    }
+    for (let i = 0; i < 4; i++) { const b = group(this.shore, -70 + i * 44, 0, edge - 22 - (i % 2) * 14); part(hull, '#fdfdf2', b, 0, 0.5, 0, false); part(sail, i % 2 ? '#ff4f79' : '#ffffff', b, 0, 4, 0, false); }
+    this.clouds = []; const cloudMat = (this.cloudMat = new T.MeshBasicMaterial({ color: this.place.cloud, fog: false }));
     for (let i = 0; i < 8; i++) {
       const g = group(s, -90 + i * 25, 25 + rnd(0, 9), -92); this.clouds.push(g);
-      for (let j = 0; j < 4; j++) { const b = new T.Mesh(new T.SphereGeometry(rnd(2, 4), 12, 8), new T.MeshBasicMaterial({ color: '#ffffff', fog: false })); b.position.set(j * 3.4, rnd(-0.5, 1), 0); g.add(b); }
+      for (let j = 0; j < 4; j++) { const b = new T.Mesh(new T.SphereGeometry(rnd(2, 4), 12, 8), cloudMat); b.position.set(j * 3.4, rnd(-0.5, 1), 0); g.add(b); }
     }
     // near sideline: bags, bottles and a cool box
     for (let i = 0; i < 9; i++) {
@@ -316,12 +343,33 @@ export class View {
       if (i % 3 === 0) { part(new T.BoxGeometry(1.2, 0.6, 0.7), '#e8483f', s, x, 0.3, z); part(new T.BoxGeometry(1.25, 0.16, 0.75), '#ffffff', s, x, 0.68, z); }
       else part(new T.CapsuleGeometry(0.28, 0.7, 4, 10).rotateZ(Math.PI / 2), TEAMS[i % 2].color, s, x, 0.28, z);
     }
+    this.wood.visible = !this.place.beach; this.shore.visible = !!this.place.beach; far.material.color.set(this.place.far); pitch.material.color.set(this.place.tint);
     // the old park goes last, so the shaders both share stay ready
     if (old) { this.warm(); this.scene.remove(old); old.traverse((m) => { m.geometry?.dispose(); if (m.material) { m.material.map?.dispose(); m.material.dispose(); } if (m.isInstancedMesh) m.dispose(); }); }
   }
 
+  ground(sand = !!this.place.beach) { return (this.grounds[sand ? 'sand' : 'grass'] ||= pitchTexture(sand)); }
+
+  // Same pitch, other light, sky and surroundings.
+  setPlace(name) {
+    const q = (this.place = PLACES[name] || PLACES.park), s = this.scene; this.placeName = name;
+    s.background = this.skies[name] ||= canvasTex(8, 256, (c) => { const g = c.createLinearGradient(0, 0, 0, 256); q.sky.forEach((k, i) => g.addColorStop([0, 0.6, 1][i], k)); c.fillStyle = g; c.fillRect(0, 0, 8, 256); });
+    s.fog.color.set(q.fog); this.sun.color.set(q.sun[0]); this.sun.intensity = q.sun[1]; this.air.color.set(q.air[0]); this.air.groundColor.set(q.air[1]); this.air.intensity = q.air[2];
+    this.pitch.material.map = this.ground(); this.pitch.material.color.set(q.tint); this.far.material.color.set(q.far); this.cloudMat.color.set(q.cloud);
+    this.wood.visible = !q.beach; this.shore.visible = !!q.beach; this.rain.visible = !!q.rain;
+  }
+  // Paint the next place's ground ahead of time, so switching to it does not stutter.
+  prepare(name) { if (this.built === F.L) this.r.initTexture(this.ground(!!PLACES[name]?.beach)); }
+
   buildFx() {
     const s = this.scene;
+    // rain: short streaks that fall around wherever the camera looks
+    const drops = 420, rp = new Float32Array(drops * 6); this.drops = Array.from({ length: drops }, () => [rnd(-34, 34), rnd(0, 22), rnd(-26, 26)]);
+    const rg = new T.BufferGeometry(); rg.setAttribute('position', new T.BufferAttribute(rp, 3));
+    this.rain = new T.LineSegments(rg, new T.LineBasicMaterial({ color: '#eaf4ff', transparent: true, opacity: 0.5 })); this.rain.frustumCulled = false; this.rain.visible = false; s.add(this.rain);
+    // "Dive!" above a player who can only get there by diving
+    const word = canvasTex(256, 112, (c) => { c.font = '84px "Lilita One", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round'; c.lineWidth = 20; c.strokeStyle = '#1d1a2b'; c.fillStyle = '#ffb02e'; c.strokeText('Dive!', 128, 58); c.fillText('Dive!', 128, 58); });
+    this.calls = PCOL.map(() => { const m = new T.Sprite(new T.SpriteMaterial({ map: word, depthTest: false, fog: false })); m.renderOrder = 20; m.visible = false; s.add(m); return m; });
     this.disc = disc3d(); this.disc.scale.setScalar(1.15); s.add(this.disc);
     this.spot = new T.Mesh(new T.RingGeometry(0.75, 0.95, 40).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.85, depthWrite: false })); this.spot.renderOrder = 2; s.add(this.spot);
     this.glow = new T.Mesh(new T.CircleGeometry(0.4, 24).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: '#143018', transparent: true, opacity: 0.5, depthWrite: false })); this.glow.renderOrder = 2; s.add(this.glow);
@@ -361,7 +409,7 @@ export class View {
   }
 
   setGame(g) {
-    if (this.built !== F.L) this.buildPark();
+    this.cueing = []; if (this.built !== F.L) this.buildPark();
     for (const a of this.actors) a.dispose(this.scene);
     this.actors = g.players.map((p) => new Actor(this.scene, p)); this.trailPts = []; this.bits = []; this.focus.x = 0;
     this.warm();
@@ -372,7 +420,7 @@ export class View {
     // who touched it: a flash in their colour, white sparks when it was only tipped
     if (/^(catch|sky|layoutCatch|interception|layoutD|block)$/.test(e.type) && p) { const f = this.flash; f.t = 0; f.p = p; f.big = e.type === 'interception' || e.type === 'layoutD'; f.m.material.color.set(TEAMS[p.team].color); }
     if (e.type === 'tip') this.burst(p.x, 1.4, p.z, ['#ffffff', '#ffe14a'], 14, 4, 4, 0.7);
-    if (e.type === 'thud') { this.burst(p.x, 0.15, p.z, ['#3f8f3a', '#6b4a2a', '#7ccb55'], 22, 4, 2.4, 0.7); this.shake = Math.max(this.shake, 0.18); }
+    if (e.type === 'thud') { this.burst(p.x, 0.15, p.z, this.place.beach ? ['#f6dda6', '#d9b06a', '#fff0c9'] : this.place.rain ? ['#cfe4ee', '#6b4a2a', '#ffffff'] : ['#3f8f3a', '#6b4a2a', '#7ccb55'], 22, 4, 2.4, 0.7); this.shake = Math.max(this.shake, 0.18); }
     if (e.type === 'layoutCatch' || e.type === 'layoutD') { this.shake = 0.4; this.burst(p.x, 1, p.z, ['#fff3a0', '#ffffff'], 24, 5, 4, 0.8); }
     if (e.type === 'goal') { for (let i = 0; i < 6; i++) this.burst(p.x + rnd(-6, 6), 1, p.z + rnd(-5, 5), [TEAMS[e.team].color, TEAMS[e.team].trim, '#ffd23e'], 50, 12, 4, 1.4); this.shake = 0.35; }
   }
@@ -380,6 +428,13 @@ export class View {
   update(g, dt, time, { menu, calm, touch }) {
     const d = g.disc, s = this.scene, o = this.tmp;
     this.actors.forEach((a, i) => a.pose(g.players[i], g, dt, time));
+    this.calls.forEach((m) => (m.visible = false)); this.cueing = [];
+    this.actors.forEach((a, i) => { if (!a.cue) return; const p = g.players[i], m = this.calls[p.human.slot], k = calm ? 1 : 1 + Math.sin(time * 20) * 0.08; m.visible = true; a.arrow.visible = false; m.position.set(p.x, p.y + 4.1, p.z); m.scale.set(4.2 * k, 1.84 * k, 1); this.cueing.push(p.human.id); });
+    if (this.rain.visible) {
+      const a = this.rain.geometry.attributes.position, A = a.array, x0 = this.focus.x, lean = 0.09;
+      this.drops.forEach((q, i) => { q[1] -= dt * 30; if (q[1] < 0) { q[1] += 22; q[0] = rnd(-34, 34); q[2] = rnd(-26, 26); } const k = i * 6, x = x0 + q[0] + q[1] * lean; A[k] = x; A[k + 1] = q[1]; A[k + 2] = A[k + 5] = q[2]; A[k + 3] = x + 0.9 * lean; A[k + 4] = q[1] + 0.9; }); a.needsUpdate = true;
+    }
+    if (this.shore.visible) this.foam.position.z = -F.W - 33 + Math.sin(time * 0.9) * 0.7;
     this.zones.forEach((z, i) => z.material.color.set(TEAMS[g.dir[0] === (i ? -1 : 1) ? 0 : 1].color));
 
     // disc: in the hand, or spinning through the air banked into its curve
@@ -472,19 +527,20 @@ export class View {
     const half = Math.max(14, (x1 - x0) / 2 + 5), f = this.focus, tan = Math.tan((this.cam.fov * Math.PI) / 360);
     let dist = Math.max(33 + (F.W - 14) * 0.6, half / (tan * this.cam.aspect)); if (g.phase === 'goal' && !calm) dist *= 0.82;
     if (menu) { tx = d.x * 0.85; dist = 38; }
+    if (g.star) { tx = g.star.x; dist = 21; } // replay: close on the diver
     dist = Math.min(dist, 94);
     // too narrow for everything (phone held upright)? Then your own player comes first
     const me = menu || g.active ? null : g.players.filter((p) => p.human).sort((a, b) => Math.abs(a.x - d.x) - Math.abs(b.x - d.x))[0];
     if (me) { const room = Math.max(0, dist * tan * this.cam.aspect - 4); tx = Math.max(me.x - room, Math.min(me.x + room, tx)); }
-    const kk = Math.min(1, dt * 2.6); f.x = lerp(f.x, Math.max(6 - F.L, Math.min(F.L - 6, tx)), kk); f.d = lerp(f.d, dist, kk);
-    f.z = lerp(f.z, d.z * ((touch ? 0.32 : 0.12) + (F.W - 14) * 0.06), kk);
+    const kk = Math.min(1, dt * (g.star ? 9 : 2.6)); f.x = lerp(f.x, Math.max(6 - F.L, Math.min(F.L - 6, tx)), kk); f.d = lerp(f.d, dist, kk);
+    f.z = lerp(f.z, g.star ? g.star.z : d.z * ((touch ? 0.32 : 0.12) + (F.W - 14) * 0.06), kk);
     this.shake = Math.max(0, this.shake - dt * 1.2); const sh = calm ? 0 : this.shake * 0.5;
     const el = 0.56; this.cam.position.set(f.x + rnd(-sh, sh), Math.sin(el) * f.d + rnd(-sh, sh), Math.cos(el) * f.d + f.z);
     const off = menu && this.cam.aspect > 1.2 ? -f.d * 0.17 : 0; this.cam.position.x += off; this.cam.lookAt(f.x + off, 0.5, f.z - 1.2);
-    this.sun.target.position.set(f.x, 0, 0); this.sun.position.set(f.x - 16, 34, 20);
+    this.sun.target.position.set(f.x, 0, 0); this.sun.position.set(f.x + this.place.sun[2], this.place.sun[3], this.place.sun[4]);
     // team-mates outside the picture: where along the edge to point (0 to 1 across the screen)
     this.cam.updateMatrixWorld(); this.edge = [];
-    if (!menu && !g.active && g.phase === 'live') for (const p of g.players) {
+    if (!menu && !g.active && !g.star && g.phase === 'live') for (const p of g.players) {
       if (p.human || p.team !== g.poss || p === d.holder || !g.players.some((q) => q.human && q.team === p.team)) continue;
       const v = this.v3.set(p.x, 1, p.z).project(this.cam);
       if (Math.abs(v.x) > 1.02 || Math.abs(v.y) > 1.02) this.edge.push({ x: (v.x + 1) / 2, y: (1 - v.y) / 2, team: p.team, far: Math.round(Math.hypot(p.x - d.x, p.z - d.z)) });

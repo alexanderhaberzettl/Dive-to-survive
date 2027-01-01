@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="boot inmenu">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -13,8 +13,11 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Dive">
 <meta name="theme-color" content="#4c9f45">
-<script type="importmap">{"imports":{"./src/audio.js":"./src/audio.js?v=58adca3da2","./src/input.js":"./src/input.js?v=58adca3da2","./src/render.js":"./src/render.js?v=58adca3da2","./src/sim.js":"./src/sim.js?v=58adca3da2","./src/touch.js":"./src/touch.js?v=58adca3da2","./src/tutorial.js":"./src/tutorial.js?v=58adca3da2"}}</script>
-<link rel="stylesheet" href="src/style.css?v=58adca3da2">
+<script type="importmap">{"imports":{"./src/audio.js":"./src/audio.js?v=960a936e7d","./src/input.js":"./src/input.js?v=960a936e7d","./src/render.js":"./src/render.js?v=960a936e7d","./src/replay.js":"./src/replay.js?v=960a936e7d","./src/sim.js":"./src/sim.js?v=960a936e7d","./src/touch.js":"./src/touch.js?v=960a936e7d","./src/tutorial.js":"./src/tutorial.js?v=960a936e7d"}}</script>
+<!-- preload --><link rel="modulepreload" href="src/audio.js?v=960a936e7d"><link rel="modulepreload" href="src/input.js?v=960a936e7d"><link rel="modulepreload" href="src/render.js?v=960a936e7d"><link rel="modulepreload" href="src/replay.js?v=960a936e7d"><link rel="modulepreload" href="src/sim.js?v=960a936e7d"><link rel="modulepreload" href="src/touch.js?v=960a936e7d"><link rel="modulepreload" href="src/tutorial.js?v=960a936e7d"><link rel="modulepreload" href="vendor/three.module.js"><link rel="modulepreload" href="vendor/three.core.js"><!-- /preload -->
+<link rel="preload" href="vendor/lilita-one-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="vendor/nunito-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="src/style.css?v=960a936e7d">
 </head>
 <body>
 <canvas id="view" aria-label="Ultimate frisbee match"></canvas>
@@ -39,13 +42,33 @@
 <main id="menu">
   <header><h1>Dive to Survive</h1><img src="icons/disc.svg" alt="" width="94" height="78"></header>
   <p class="lead">Ultimate frisbee on one screen. Get horizontal, get loud.</p>
-  <section id="lanes" aria-label="Who is playing"></section>
-  <p class="note" id="padnote">Gamepads show up here once you press a button on them.</p>
+  <div class="go"><button id="play" class="big">Play</button><p id="sum">1 player · 3 v 3 · Very easy · First to 3</p></div>
+  <div class="row"><button id="setup">Match settings</button><button id="learn">Tutorial</button><button id="how">How to play</button><button class="fs" hidden>Full screen</button></div>
   <p class="note" id="turn">Turn your phone sideways to see more of the pitch.</p>
-  <section class="opts" id="opts"></section>
-  <div class="row"><button id="play" class="big">Play</button><button id="learn">Tutorial</button><button id="how">How to play</button><button class="fs" hidden>Full screen</button></div>
   <p class="note" id="homescreen" hidden>For full screen, tap your browser's Share button, then "Add to Home Screen", and open the game from there.</p>
 </main>
+<script>
+// The menu is complete without the game: show it in one go once its lettering is here, and remember a tap made before the game has loaded.
+(function () {
+  var r = document.documentElement, q = function (s) { return document.querySelector(s); }, show = function () { r.classList.remove('boot'); };
+  try { var s = JSON.parse(localStorage.getItem('dts') || '{}').sum; if (s) q('#sum').textContent = s; } catch (e) { /* private mode */ }
+  var full = (r.requestFullscreen || r.webkitRequestFullscreen) && (document.fullscreenEnabled || document.webkitFullscreenEnabled), app = navigator.standalone || matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
+  q('#menu .fs').hidden = !full || app; q('#homescreen').hidden = !!full || app || !matchMedia('(pointer: coarse)').matches || self !== top;
+  Promise.all([document.fonts.load('40px "Lilita One"'), document.fonts.load('700 16px Nunito'), q('header img').decode()]).then(show, show); setTimeout(show, 1200);
+  q('#menu').addEventListener('click', function (e) { var b = e.target.closest('button'); if (!b || window.__dts) return; if (window.__tap) window.__tap.classList.remove('wait'); window.__tap = b; b.classList.add('wait'); });
+})();
+</script>
+
+<div id="options" class="over" hidden>
+  <div class="card">
+    <div class="top"><h2>Match settings</h2><button class="big" id="closeopts">Done</button></div>
+    <div class="cols"><div>
+      <section id="lanes" aria-label="Who is playing"></section>
+      <p class="note" id="padnote">Gamepads show up here once you press a button on them.</p>
+    </div>
+    <section class="opts" id="opts"></section></div>
+  </div>
+</div>
 
 <div id="sheet" class="over" hidden>
   <div class="card">
@@ -59,6 +82,8 @@
       <li><b>You become the receiver</b> as soon as you throw. Leave the stick alone and they chase it; take over to jump or dive.</li>
       <li><b>Catch it in the end zone</b> in your colour. Teams swap ends after every point.</li>
       <li><b>The ring under you is your reach</b> while the disc flies. Disc close to you: you catch it. At the edge of the ring: you only tip it, and anyone can grab it.</li>
+      <li><b>"Dive!" over your head</b> means only a dive gets you there. Press dive right away: it takes off at the right step and goes for the disc.</li>
+      <li><b>A green ring</b> under a team-mate means a straight throw reaches them (on Very easy and Easy).</li>
       <li><b>Mark the thrower.</b> Stay close, in front of where they look. They rush, or find no pass and run out of time.</li>
       <li>A drop, block, stall or disc out of bounds hands it to the other team.</li>
     </ul>
@@ -66,11 +91,12 @@
   </div>
 </div>
 
-<div id="pause" class="over" hidden><div class="card small"><h2>Time-out</h2><button class="big" id="resume">Resume</button><button id="pausehow">How to play</button><button id="mute"></button><button class="fs" hidden>Full screen</button><button id="quit">Back to menu</button></div></div>
-<div id="end" class="over" hidden><div class="card small"><h2></h2><table></table><button class="big" id="again">Rematch</button><button id="tomenu">Back to menu</button></div></div>
+<div id="pause" class="over" hidden><div class="card small"><h2>Time-out</h2><div class="acts"><button class="big" id="resume">Resume</button><button id="pausehow">How to play</button><button id="mute"></button><button class="fs" hidden>Full screen</button><button id="quit">Back to menu</button></div></div></div>
+<button id="replay" hidden><b></b><span></span><small>Tap to skip</small></button>
+<div id="end" class="over" hidden><div class="card small"><h2></h2><div><p id="star"></p><table></table><p id="far"></p></div><div class="acts"><button class="big" id="again">Rematch</button><button id="tomenu">Back to menu</button></div></div></div>
 <div id="ready" class="over" hidden><div class="card small"><h2>You're ready</h2><p>Start with Very easy: your team-mates are strong and the other team makes mistakes.</p><button class="big" id="first">Play Very easy</button><button id="readymenu">Back to menu</button></div></div>
 <div id="wipe"></div>
 <p id="fail" hidden>This game needs WebGL, which is switched off or missing in this browser.</p>
-<script type="module" src="src/main.js?v=58adca3da2"></script>
+<script type="module" src="src/main.js?v=960a936e7d"></script>
 </body>
 </html>

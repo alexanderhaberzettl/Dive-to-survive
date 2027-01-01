@@ -62,3 +62,6 @@ export function labelTouch(root, i, holding) {
   const t = holding ? { throw: 'Throw', jump: 'High', dive: 'Fake' } : { throw: 'Switch', jump: 'Jump', dive: 'Dive' };
   p.querySelectorAll('button').forEach((b) => (b.textContent = t[b.dataset.b]));
 }
+
+// Lights up the dive button of everyone who should dive now.
+export function cueTouch(root, on) { on.forEach((v, i) => root.children[i]?.querySelector('[data-b=dive]').classList.toggle('now', v)); }

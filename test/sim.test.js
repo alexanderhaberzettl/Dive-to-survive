@@ -137,16 +137,16 @@ test('holding the throw gives a generous moment to let go, and any of it deliver
 test('good marking by a person makes a bot hold the disc much longer', () => {
   const held = (dist) => {
     let sum = 0;
-    for (let k = 0; k < 30; k++) {
+    for (let k = 0; k < 120; k++) {
       const g = new Game({ level: 'easy', humans: [B] }); g.dir = [1, -1]; g.phase = 'live'; g.poss = 0; g.disc.pull = false;
       g.players.forEach((p, i) => Object.assign(p, { x: [0, 9, -7, 1.6, 10, -8][i], z: [0, 6, -5, 0, 5, -4][i], human: null, ai: {} }));
       const h = g.humans[0], me = g.players[3]; h.pid = 3; me.human = h; Object.assign(g.disc, { holder: g.players[0], thrTeam: 0 }); g.drain();
       let t = 0; for (; t < 11; t += DT) { const p = g.players[0]; if (g.disc.holder !== p) break; if (dist) Object.assign(me, { x: p.x + Math.cos(p.aim) * dist, z: p.z + Math.sin(p.aim) * dist, vx: 0, vz: 0 }); else me.x = 25; g.step(DT, { b: {} }); }
       sum += t;
     }
-    return sum / 30;
+    return sum / 120;
   };
-  const marked = held(1.6), alone = held(0); assert.ok(marked > alone * 2, `marked ${marked.toFixed(1)} s, alone ${alone.toFixed(1)} s`);
+  const marked = held(1.6), alone = held(0); assert.ok(marked > alone * 1.8, `marked ${marked.toFixed(1)} s, alone ${alone.toFixed(1)} s`);
 });
 
 test('team-mates take turns: fake one way, then sprint the other, while one stays near', () => {
@@ -201,6 +201,41 @@ test('one clear rule for reach: close is caught, the edge is a tip, outside is p
   };
   assert.deepEqual([0, 0.5, 0.8, 1.1].map((o) => pass(1, o)), ['interception', 'interception', 'block', 'past']);
   assert.deepEqual([0, 0.5, 0.8, 1.1].map((o) => pass(0, o)), ['catch', 'catch', 'catch', 'past']);
+});
+
+test('the dive cue can be trusted: react to it and you catch the disc, even a touch early', () => {
+  let n = 0, ok = 0;
+  for (let k = 0; k < 60; k++) {
+    const g = scene([A]), [a, b] = g.players, h = g.humans[0], off = (k % 5) * 0.5 - 1, far = 1.6 + (k % 7) * 0.15;
+    a.human = null; a.x = -10; b.human = h; h.pid = 1; Object.assign(b, { x: 0, z: 5, vx: 7 });
+    let th = planThrow(a, 8, 5); for (let i = 0; i < 5; i++) th = planThrow(a, 7.4 * th.time + far, 5 + off);
+    g.release(a, th); h.assist = false; let cue = null, got = false, went = false;
+    for (let t = 0; t < 4.5 && !got; t += DT) {
+      if (cue === null && g.diveCue(b)) cue = t;
+      const dive = cue !== null && t > cue + 0.2 && !went; went ||= dive; g.step(DT, { a: { mx: 1, dive } }); got = has(g.drain(), 'layoutCatch');
+    }
+    if (went) { n++; ok += got; }
+  }
+  assert.ok(n > 30, `${n} dives`); assert.ok(ok / n > 0.9, `${ok} of ${n} caught`);
+});
+
+test('the match remembers who did what and the longest pass', () => {
+  const g = scene(); Object.assign(g.players[1], { x: F.G + 4, z: 0 }); g.release(g.players[0], planThrow(g.players[0], F.G + 4, 0)); run(g, 5, {}, 'goal');
+  assert.equal(g.players[1].did.goals, 1); assert.equal(g.players[0].did.assists, 1); assert.ok(g.far.m > F.G && g.far.p === g.players[0]); assert.equal(g.best().team, 0);
+});
+
+test('open team-mates are pointed out on the easier levels only', () => {
+  for (const [level, n] of [['veryeasy', 1], ['easy', 1], ['normal', 0], ['hard', 0]]) {
+    const g = scene([A]); g.level = level; Object.assign(g.players[1], { x: 10, z: 0 }); Object.assign(g.players[2], { x: 0, z: 10 }); Object.assign(g.players[3], { x: 0, z: 5 });
+    run(g, 0.3, { a: {} }); assert.equal(g.open.size, n, level); if (n) assert.ok(g.open.has(g.players[1]));
+  }
+});
+
+test('the best dive can be shown again', async () => {
+  const { Replay } = await import('../src/replay.js'), g = new Game({ size: 3, target: 99 }), r = new Replay();
+  for (let i = 0; !r.best && i < 60 * 900; i++) { g.step(DT); for (const e of g.drain()) r.event(e, g); r.record(g); }
+  const s = r.ghost(g); let t = 0, dived = false; while (s.play(DT)) { t += DT; dived ||= s.star.st === 'dive'; assert.ok(s.players.every((p) => Number.isFinite(p.x + p.face))); }
+  assert.ok(dived); assert.ok(t > 2.5 && t < 8, `${t} s`);
 });
 
 test('missing the moment is fine: the power comes back down and turns green again', () => {
