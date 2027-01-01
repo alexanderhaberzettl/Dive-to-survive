@@ -8,12 +8,14 @@ export const TEAMS = [
 ];
 const NUM = [7, 23, 4, 88, 11, 42, 9, 31];
 export const numberOf = (p) => NUM[(p.team * 4 + p.idx) % 8];
-// The four places to play. tint colours the grass, sky runs from top to horizon.
+// The places to play. tint colours the ground, sky runs from top to horizon, ground decides how it plays (GROUND in sim.js).
+// stands: seats all round; otherwise people sit on benches and blankets. turf: which ground to paint.
 export const PLACES = {
   park: { sky: ['#2f8fd8', '#9bdcf2', '#ffeec2'], fog: '#c9ebdf', sun: ['#ffe9bd', 2.5, -16, 34, 20], air: ['#dff3ff', '#6d8a4a', 1.9], tint: '#ffffff', far: '#4c9f45', cloud: '#ffffff' },
-  evening: { sky: ['#3a3f8f', '#e0708a', '#ffc27a'], fog: '#e8a08c', sun: ['#ffbe85', 2.9, -30, 22, 12], air: ['#e6d8ff', '#8a7a68', 1.9], tint: '#ffffff', far: '#4f8a46', cloud: '#ffc4ae' },
-  rain: { sky: ['#5f7482', '#8ea3ad', '#b9c7c9'], fog: '#a3b5b6', sun: ['#e6eef5', 1.5, -8, 36, 14], air: ['#dbe8f0', '#6d8475', 2.3], tint: '#dbeae2', far: '#3f7f52', cloud: '#7d8d98', rain: true },
-  beach: { sky: ['#1b8fe0', '#8fe0f5', '#f3fbe8'], fog: '#d5f0ee', sun: ['#fff3e0', 2.1, -14, 36, 18], air: ['#f2f8ff', '#b99c72', 1.6], tint: '#fbeedd', far: '#dfc08c', cloud: '#ffffff', beach: true },
+  stadium: { stands: true, turf: 'stadium', sky: ['#2877c9', '#7fc8ee', '#dff3f5'], fog: '#cfe6ea', sun: ['#fff4dc', 2.6, -12, 38, 18], air: ['#eaf5ff', '#6d8a4a', 2], tint: '#ffffff', far: '#468f45', cloud: '#ffffff' },
+  rain: { ground: 'wet', sky: ['#5f7482', '#8ea3ad', '#b9c7c9'], fog: '#a3b5b6', sun: ['#e6eef5', 1.5, -8, 36, 14], air: ['#dbe8f0', '#6d8475', 2.3], tint: '#dbeae2', far: '#3f7f52', cloud: '#7d8d98', rain: true },
+  evening: { stands: true, lights: true, turf: 'stadium', sky: ['#3a3f8f', '#e0708a', '#ffc27a'], fog: '#e8a08c', sun: ['#ffbe85', 2.9, -30, 22, 12], air: ['#e6d8ff', '#8a7a68', 1.9], tint: '#ffffff', far: '#4f8a46', cloud: '#ffc4ae' },
+  beach: { ground: 'sand', turf: 'sand', sky: ['#1b8fe0', '#8fe0f5', '#f3fbe8'], fog: '#d5f0ee', sun: ['#fff3e0', 2.1, -14, 36, 18], air: ['#f2f8ff', '#b99c72', 1.6], tint: '#fbeedd', far: '#dfc08c', cloud: '#ffffff', beach: true },
 };
 export const PCOL = ['#ffe14a', '#5cf2c8', '#ff8a2b', '#ffffff'];
 
@@ -48,6 +50,30 @@ function canvasTex(w, h, draw) {
   draw(c.getContext('2d'), w, h);
   const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8;
   return t;
+}
+
+// Scenery that never moves: join everything of one material into a single mesh, which is far cheaper to draw.
+function bake(root) {
+  root.updateMatrixWorld(true); const inv = root.matrixWorld.clone().invert(), sets = new Map(), gone = [];
+  root.traverse((m) => {
+    if (!m.isMesh || m.isInstancedMesh || m.material.map || m.userData.moves) return;
+    const k = [m.material.uuid, m.castShadow, m.receiveShadow].join(); if (!sets.has(k)) sets.set(k, []); sets.get(k).push(m); gone.push(m);
+  });
+  const v = new T.Vector3(), nm = new T.Matrix3(), mat = new T.Matrix4(), made = [];
+  for (const list of sets.values()) {
+    let n = 0, c = 0; for (const { geometry: g } of list) { n += g.attributes.position.count; c += g.index ? g.index.count : g.attributes.position.count; }
+    const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), idx = n > 65535 ? new Uint32Array(c) : new Uint16Array(c); let a = 0, b = 0;
+    for (const m of list) {
+      const g = m.geometry, P = g.attributes.position, N = g.attributes.normal, I = g.index; mat.multiplyMatrices(inv, m.matrixWorld); nm.getNormalMatrix(mat);
+      for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i).applyMatrix4(mat).toArray(pos, (a + i) * 3); v.fromBufferAttribute(N, i).applyMatrix3(nm).normalize().toArray(nor, (a + i) * 3); }
+      const q = I ? I.count : P.count; for (let i = 0; i < q; i++) idx[b + i] = a + (I ? I.getX(i) : i); a += P.count; b += q;
+    }
+    const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(pos, 3)); g.setAttribute('normal', new T.BufferAttribute(nor, 3)); g.setIndex(new T.BufferAttribute(idx, 1));
+    const m = new T.Mesh(g, list[0].material); m.castShadow = list[0].castShadow; m.receiveShadow = list[0].receiveShadow; made.push(m);
+  }
+  const used = new Set(gone.map((m) => m.geometry)); used.forEach((g) => g.dispose());
+  for (const m of gone) { const kids = m.children.filter((k) => !gone.includes(k)); m.removeFromParent(); kids.forEach((k) => root.attach(k)); }
+  root.add(...made);
 }
 
 /* ---------- characters ---------- */
@@ -220,12 +246,15 @@ class Actor {
 
 /* ---------- the park ---------- */
 
-function pitchTexture(sand) {
+function pitchTexture(kind) {
+  const sand = kind === 'sand', lush = kind === 'stadium';
   const W = 2 * F.L + 24, H = 2 * F.W + 24, S = Math.min(32, Math.floor(3200 / W)), n = Math.round(F.L / 2), w4 = (2 * F.L) / n;
   return canvasTex(W * S, H * S, (c, w, h) => {
     c.fillStyle = sand ? '#edcf94' : '#4fa646'; c.fillRect(0, 0, w, h);
     const X = (x) => (x + W / 2) * S, Z = (z) => (z + H / 2) * S;
-    for (let i = 0; i < n; i++) { c.fillStyle = sand ? (i % 2 ? '#f6dda6' : '#f1d498') : i % 2 ? '#62b84f' : '#57ad49'; c.fillRect(X(-F.L + i * w4), Z(-F.W), w4 * S + 1, 2 * F.W * S); }
+    for (let i = 0; i < n; i++) { c.fillStyle = sand ? (i % 2 ? '#f6dda6' : '#f1d498') : lush ? (i % 2 ? '#62b84f' : '#4fa544') : i % 2 ? '#60b54e' : '#5bb04b'; c.fillRect(X(-F.L + i * w4), Z(-F.W), w4 * S + 1, 2 * F.W * S); }
+    // the stadium is mown in squares, the park hardly at all
+    if (lush) { c.fillStyle = '#ffffff17'; const q = F.W / 3; for (let k = 0; k < 6; k += 2) c.fillRect(X(-F.L), Z(-F.W + k * q), 2 * F.L * S, q * S); }
     for (let i = 0; i < 15000; i++) { // brushy grass strokes
       c.strokeStyle = (sand ? ['#ffffff30', '#b98a4a26', '#a8783a1f'] : ['#ffffff14', '#1c5a2f1c', '#e6ff8a18'])[i % 3]; c.lineWidth = rnd(1.5, 4);
       const x = rnd(0, w), y = rnd(0, h); c.beginPath(); c.moveTo(x, y); if (sand) c.quadraticCurveTo(x + 8, y - 4, x + rnd(12, 22), y); else c.lineTo(x + rnd(-5, 5), y - rnd(8, 24)); c.stroke();
@@ -285,9 +314,9 @@ export class View {
     for (const x of [-F.L, -F.G, F.G, F.L]) for (const z of [-F.W, F.W]) part(cone, '#ff7a1a', s, x, 0.35, z);
 
     // stands along the far side and behind both end zones
-    const seats = [];
+    const seats = [], lawn = [], arena = (this.arena = group(s)), green = (this.green = group(s)); this.brolly = group(s); this.near = group(s); this.coast = group(s);
     const stand = (cx, cz, rot, len, rows) => {
-      const g = group(s, cx, 0, cz); g.rotation.y = rot;
+      const g = group(arena, cx, 0, cz); g.rotation.y = rot;
       for (let r = 0; r < rows; r++) {
         const h = 0.9 + r * 0.75, b = part(new T.BoxGeometry(len, h, 1.3), r % 2 ? '#c9a26b' : '#dbb77f', g, 0, h / 2, -r * 1.3, false); b.receiveShadow = true;
         for (let x = -len / 2 + 0.6; x < len / 2 - 0.4; x += 0.95) if (Math.random() < 0.86) {
@@ -302,16 +331,41 @@ export class View {
     };
     stand(0, -F.W - 6.5, 0, 2 * F.L - 2, 6); for (const q of [-1, 1]) stand(q * (F.L + 7.5), -1, (-q * Math.PI) / 2, 2 * F.W - 2, 4);
 
+    // stadium: floodlight masts that glow in the evening, and a big screen
+    const mast = new T.CylinderGeometry(0.22, 0.34, 17, 7), frame = new T.BoxGeometry(5, 2.6, 0.4), bulb = new T.CircleGeometry(0.42, 10); this.bulbs = new T.MeshBasicMaterial({ color: '#ffffff', fog: false });
+    for (const x of [-F.L - 2, -F.L / 3, F.L / 3, F.L + 2]) {
+      const m = group(arena, x, 0, -F.W - 15.5); part(mast, '#5d6478', m, 0, 8.5, 0, false); const f = group(m, 0, 17.5, 0.3); f.rotation.x = 0.35; part(frame, '#3c4154', f);
+      for (let i = 0; i < 8; i++) { const b = new T.Mesh(bulb, this.bulbs); b.position.set(-1.8 + (i % 4) * 1.2, i < 4 ? 0.6 : -0.6, 0.23); f.add(b); }
+    }
+    const big = group(arena, 0, 0, -F.W - 16); part(new T.BoxGeometry(17, 5.6, 0.6), '#1d1a2b', big, 0, 9.6, 0); for (const x of [-6, 6]) part(mast, '#5d6478', big, x, 2, 0, false);
+    const face = new T.Mesh(new T.PlaneGeometry(16, 4.7), new T.MeshBasicMaterial({ fog: false, map: canvasTex(1024, 300, (c, w, h) => { c.fillStyle = '#123a5c'; c.fillRect(0, 0, w, h); c.fillStyle = TEAMS[0].color; c.fillRect(0, 0, w / 2, h); c.fillStyle = TEAMS[1].color; c.fillRect(w / 2, 0, w / 2, h); c.fillStyle = '#fff'; c.font = '66px "Lilita One", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; ['Treasure', 'Divers'].forEach((t, i) => c.fillText(t, w / 4, h / 2 - 36 + i * 74)); ['Flying', 'Flamingos'].forEach((t, i) => c.fillText(t, (3 * w) / 4, h / 2 - 36 + i * 74)); }) })); face.position.set(0, 9.6, 0.32); big.add(face);
+
+    // park and beach: people on blankets and benches along the line, trees or palms right behind them
+    const cloth = new T.BoxGeometry(2.7, 0.06, 1.9), bench = new T.BoxGeometry(2.8, 0.14, 0.7), foot = new T.BoxGeometry(0.16, 0.5, 0.6), dome = new T.SphereGeometry(1.35, 10, 5, 0, 7, 0, 1.25), stick = new T.CylinderGeometry(0.05, 0.05, 1.5, 5), wash = ['#ff4f79', '#ffd23e', '#22b8a0', '#7c4dff', '#ffffff', '#ff8a5c'];
+    const spot = (x, z, rot, k) => {
+      const g = group(this.near, x, 0, z); g.rotation.y = rot; const sit = k % 3 === 2, n = sit ? 3 : 2 + (k % 2);
+      if (sit) { part(bench, '#b98250', g, 0, 0.5, 0); for (const q of [-1.1, 1.1]) part(foot, '#6e4527', g, q, 0.25, 0, false); } else part(cloth, wash[k % 6], g, 0, 0.04, 0, false).receiveShadow = true;
+      for (let i = 0; i < n; i++) { const v = new T.Vector3((i - (n - 1) / 2) * 0.88 + rnd(-0.08, 0.08), sit ? 0.56 : 0.08, sit ? 0 : rnd(-0.35, 0.35)).applyAxisAngle(new T.Vector3(0, 1, 0), rot); lawn.push([x + v.x, v.y, z + v.z, rot]); }
+      if (k % 4 < 2) { const b = group(this.brolly, x, 0, z); part(dome, wash[(k + 2) % 6], b, 0, 2.15, 0); part(stick, '#3c4154', b, 0, 1.9, 0, false); }
+    };
+    let k = 0;
+    for (const [row, step] of [[3.6, 4.6], [6.8, 5.4]]) for (let x = -F.L + 1; x < F.L; x += step) spot(x + rnd(-0.6, 0.6), -F.W - row - rnd(0, 0.6), rnd(-0.15, 0.15), k++);
+    for (const q of [-1, 1]) for (let z = -F.W + 1; z < F.W - 4; z += 6) spot(q * (F.L + 5 + rnd(0, 1)), z + rnd(-0.8, 0.8), (-q * Math.PI) / 2, k++);
+    const crown = new T.IcosahedronGeometry(2.3, 1), bole = new T.CylinderGeometry(0.3, 0.45, 3.4, 8), bush = new T.IcosahedronGeometry(1, 1);
+    const tree = (x, z, i) => { const t = group(green, x, 0, z); t.scale.setScalar(rnd(0.85, 1.35)); t.rotation.y = rnd(0, 6); part(bole, '#6e4527', t, 0, 1.7, 0, false); part(crown, ['#3b9d4a', '#5bb04b', '#2f8a4a', '#8cc152'][i % 4], t, 0, 4.9, 0); part(crown, ['#4cab4e', '#73b53f'][i % 2], t, 1.5, 4, 0.5).scale.setScalar(0.6); };
+    for (let i = 0; i < 13; i++) { const x = -F.L - 8 + (i / 12) * (2 * F.L + 16); tree(x + rnd(-1.5, 1.5), -F.W - 11.5 - rnd(0, 4), i); if (i % 2) part(bush, '#4cab4e', green, x + 3, 0.5, -F.W - 9.6).scale.set(1.5, 0.9, 1); }
+    for (const q of [-1, 1]) for (let i = 0; i < 4; i++) tree(q * (F.L + 11 + rnd(0, 3)), -F.W + 3 + i * 9, i + 1);
+
     // crowd: three instanced meshes, animated by how excited they are
-    const N = seats.length, m = toon('#ffffff', {});
+    this.seats = { arena: seats, lawn };
+    const N = Math.max(seats.length, lawn.length), m = toon('#ffffff', {});
     this.crowd = { seats, body: new T.InstancedMesh(new T.CapsuleGeometry(0.27, 0.4, 3, 8), m, N), head: new T.InstancedMesh(new T.SphereGeometry(0.23, 10, 8), m, N), arms: new T.InstancedMesh(new T.CapsuleGeometry(0.065, 0.6, 2, 6).translate(0, 0.35, 0), m, N * 2) };
     const c = new T.Color(), shirts = [TEAMS[0].color, TEAMS[1].color, '#ffd23e', '#ffffff', '#ff4f79', '#22b8a0', '#7c4dff'];
-    seats.forEach((q, i) => {
-      q.push(rnd(0, 6.28), rnd(0.7, 1.3), Math.random(), Math.cos(q[3]), -Math.sin(q[3]));
-      const at = new T.Matrix4().makeTranslation(q[0], q[1], q[2]); this.crowd.body.setMatrixAt(i, at); this.crowd.head.setMatrixAt(i, at);
+    for (const list of [seats, lawn]) for (const q of list) q.push(rnd(0, 6.28), rnd(0.7, 1.3), Math.random(), Math.cos(q[3]), -Math.sin(q[3]));
+    for (let i = 0; i < N; i++) {
       this.crowd.body.setColorAt(i, c.set(shirts[Math.floor(rnd(0, 7))])); c.set(SKIN[i % 6]);
       this.crowd.head.setColorAt(i, c); this.crowd.arms.setColorAt(i * 2, c); this.crowd.arms.setColorAt(i * 2 + 1, c);
-    });
+    }
     for (const k of ['body', 'head', 'arms']) { this.crowd[k].frustumCulled = false; s.add(this.crowd[k]); }
 
     // trees, hills, clouds
@@ -324,11 +378,15 @@ export class View {
     for (let i = 0; i < 7; i++) { const h = part(new T.SphereGeometry(20, 24, 12), i % 2 ? '#7cc38a' : '#8fd09a', this.wood, -100 + i * 34, -8, -86 - (i % 3) * 8, false); h.scale.set(1.6, 1, 1); h.castShadow = false; }
     // beach: sea, palms, parasols and a few sails
     const sea = new T.Mesh(new T.PlaneGeometry(400, 130).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: '#2fb4d6' })), foam = new T.Mesh(new T.PlaneGeometry(400, 1.6).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: '#ffffff' }));
-    const edge = -F.W - 33; sea.position.set(0, 0, edge - 65); foam.position.set(0, 0.02, edge); this.foam = foam; this.shore.add(sea, foam);
+    const edge = -F.W - 33; sea.position.set(0, 0, edge - 65); foam.position.set(0, 0.02, edge); foam.userData.moves = true; this.foam = foam; this.shore.add(sea, foam);
     const frond = new T.ConeGeometry(0.5, 3.6, 4).translate(0, 1.8, 0).scale(1, 1, 0.3), stem = new T.CylinderGeometry(0.22, 0.4, 7, 7), shade = new T.ConeGeometry(2, 0.9, 8), pole = new T.CylinderGeometry(0.07, 0.07, 3, 5), sail = new T.ConeGeometry(2, 6, 3), hull = new T.BoxGeometry(5, 0.9, 1.4);
     for (let i = 0; i < 17; i++) {
       const x = -96 + i * 12 + rnd(-2, 2), t = group(this.shore, x, 0, -F.W - 19 - rnd(0, 8)); t.scale.setScalar(rnd(0.9, 1.35)); t.rotation.z = rnd(-0.14, 0.14);
       if (i % 3 === 1) { part(pole, '#ffffff', t, 0, 1.5, 0, false); part(shade, ['#ff4f79', '#ffd23e', '#22b8a0'][i % 4 % 3], t, 0, 3.1, 0); continue; }
+      part(stem, '#a87a4c', t, 0, 3.5, 0, false); for (let j = 0; j < 7; j++) { const f = part(frond, j % 2 ? '#3b9d4a' : '#55b552', t, 0, 7, 0, false); f.rotation.set(0, (j / 7) * 6.28, -1.75, 'YXZ'); }
+    }
+    for (let i = 0; i < 9; i++) {
+      const t = group(this.coast, -F.L - 4 + i * ((2 * F.L + 8) / 8) + rnd(-1.5, 1.5), 0, -F.W - 10.5 - rnd(0, 3)); t.scale.setScalar(rnd(0.8, 1.1)); t.rotation.z = rnd(-0.16, 0.16);
       part(stem, '#a87a4c', t, 0, 3.5, 0, false); for (let j = 0; j < 7; j++) { const f = part(frond, j % 2 ? '#3b9d4a' : '#55b552', t, 0, 7, 0, false); f.rotation.set(0, (j / 7) * 6.28, -1.75, 'YXZ'); }
     }
     for (let i = 0; i < 4; i++) { const b = group(this.shore, -70 + i * 44, 0, edge - 22 - (i % 2) * 14); part(hull, '#fdfdf2', b, 0, 0.5, 0, false); part(sail, i % 2 ? '#ff4f79' : '#ffffff', b, 0, 4, 0, false); }
@@ -343,12 +401,21 @@ export class View {
       if (i % 3 === 0) { part(new T.BoxGeometry(1.2, 0.6, 0.7), '#e8483f', s, x, 0.3, z); part(new T.BoxGeometry(1.25, 0.16, 0.75), '#ffffff', s, x, 0.68, z); }
       else part(new T.CapsuleGeometry(0.28, 0.7, 4, 10).rotateZ(Math.PI / 2), TEAMS[i % 2].color, s, x, 0.28, z);
     }
-    this.wood.visible = !this.place.beach; this.shore.visible = !!this.place.beach; far.material.color.set(this.place.far); pitch.material.color.set(this.place.tint);
+    for (const q of [this.arena, this.green, this.near, this.brolly, this.coast, this.shore, this.wood]) bake(q);
+    this.dress(); far.material.color.set(this.place.far); pitch.material.color.set(this.place.tint);
     // the old park goes last, so the shaders both share stay ready
     if (old) { this.warm(); this.scene.remove(old); old.traverse((m) => { m.geometry?.dispose(); if (m.material) { m.material.map?.dispose(); m.material.dispose(); } if (m.isInstancedMesh) m.dispose(); }); }
   }
 
-  ground(sand = !!this.place.beach) { return (this.grounds[sand ? 'sand' : 'grass'] ||= pitchTexture(sand)); }
+  ground(q = this.place) { const k = q.turf || 'park'; return (this.grounds[k] ||= pitchTexture(k)); }
+  // Who and what stands around the pitch here
+  dress() {
+    const q = this.place, c = this.crowd, list = this.seats[q.stands ? 'arena' : 'lawn'], at = new T.Matrix4();
+    this.arena.visible = !!q.stands; this.wood.visible = !q.beach; this.green.visible = !q.stands && !q.beach; this.shore.visible = this.coast.visible = !!q.beach; this.brolly.visible = !!q.rain || !!q.beach; this.near.visible = !q.stands;
+    this.bulbs.color.set(q.lights ? '#fff6c8' : '#aeb6c8');
+    c.seats = list; c.body.count = c.head.count = list.length; c.arms.count = list.length * 2;
+    list.forEach((s, i) => { at.makeTranslation(s[0], s[1], s[2]); c.body.setMatrixAt(i, at); c.head.setMatrixAt(i, at); });
+  }
 
   // Same pitch, other light, sky and surroundings.
   setPlace(name) {
@@ -356,10 +423,11 @@ export class View {
     s.background = this.skies[name] ||= canvasTex(8, 256, (c) => { const g = c.createLinearGradient(0, 0, 0, 256); q.sky.forEach((k, i) => g.addColorStop([0, 0.6, 1][i], k)); c.fillStyle = g; c.fillRect(0, 0, 8, 256); });
     s.fog.color.set(q.fog); this.sun.color.set(q.sun[0]); this.sun.intensity = q.sun[1]; this.air.color.set(q.air[0]); this.air.groundColor.set(q.air[1]); this.air.intensity = q.air[2];
     this.pitch.material.map = this.ground(); this.pitch.material.color.set(q.tint); this.far.material.color.set(q.far); this.cloudMat.color.set(q.cloud);
-    this.wood.visible = !q.beach; this.shore.visible = !!q.beach; this.rain.visible = !!q.rain;
+    this.dress(); this.rain.visible = !!q.rain;
+    for (const k in this.grounds) if (k !== (q.turf || 'park')) { this.grounds[k].dispose(); delete this.grounds[k]; } // large pictures: keep only what is in use
   }
   // Paint the next place's ground ahead of time, so switching to it does not stutter.
-  prepare(name) { if (this.built === F.L) this.r.initTexture(this.ground(!!PLACES[name]?.beach)); }
+  prepare(name) { if (this.built === F.L) this.r.initTexture(this.ground(PLACES[name])); }
 
   buildFx() {
     const s = this.scene;
@@ -419,6 +487,7 @@ export class View {
     const p = e.p;
     // who touched it: a flash in their colour, white sparks when it was only tipped
     if (/^(catch|sky|layoutCatch|interception|layoutD|block)$/.test(e.type) && p) { const f = this.flash; f.t = 0; f.p = p; f.big = e.type === 'interception' || e.type === 'layoutD'; f.m.material.color.set(TEAMS[p.team].color); }
+    if (e.type === 'slip') this.burst(p.x, 1.4, p.z, ['#cfe4ee', '#ffffff', '#7fc4ea'], 16, 4, 3, 0.7);
     if (e.type === 'tip') this.burst(p.x, 1.4, p.z, ['#ffffff', '#ffe14a'], 14, 4, 4, 0.7);
     if (e.type === 'thud') { this.burst(p.x, 0.15, p.z, this.place.beach ? ['#f6dda6', '#d9b06a', '#fff0c9'] : this.place.rain ? ['#cfe4ee', '#6b4a2a', '#ffffff'] : ['#3f8f3a', '#6b4a2a', '#7ccb55'], 22, 4, 2.4, 0.7); this.shake = Math.max(this.shake, 0.18); }
     if (e.type === 'layoutCatch' || e.type === 'layoutD') { this.shake = 0.4; this.burst(p.x, 1, p.z, ['#fff3a0', '#ffffff'], 24, 5, 4, 0.8); }

@@ -31,12 +31,12 @@ const lanes = { kb1: In.touchFirst ? -1 : 0, kb2: -1, touch1: In.touchFirst ? 0 
 const LEVEL = { veryeasy: 'Very easy', easy: 'Easy', normal: 'Normal', hard: 'Hard' };
 const summary = () => { const n = Math.max(1, In.devices().filter((d) => (lanes[d] ?? -1) >= 0).length); return `${n} player${n > 1 ? 's' : ''} · ${opts.size} v ${opts.size} · ${LEVEL[opts.level]} · First to ${opts.target}`; };
 const save = () => { const sum = summary(); $('#sum').textContent = sum; try { localStorage.setItem('dts', JSON.stringify({ opts, lanes, turn, sum })); } catch { /* private mode */ } };
-const nextPlace = () => (opts.place === 'mix' ? Object.keys(PLACES)[turn % 4] : opts.place);
+const nextPlace = () => (opts.place === 'mix' ? Object.keys(PLACES)[turn % 5] : opts.place);
 const OPT = {
   size: ['Players per team', [[3, '3'], [4, '4'], [5, '5']]],
   target: ['First to', [[3, '3'], [5, '5'], [7, '7'], [11, '11']]],
   level: ['Computer players', Object.entries(LEVEL)],
-  place: ['Place', [['mix', 'Mix'], ['park', 'Park'], ['evening', 'Evening'], ['rain', 'Rain'], ['beach', 'Beach']]],
+  place: ['Place', [['mix', 'Mix'], ['park', 'Park'], ['stadium', 'Stadium'], ['rain', 'Rain'], ['evening', 'Evening'], ['beach', 'Beach']]],
   music: ['Menu music', [[1, 'On'], [0, 'Off']]],
 };
 
@@ -49,7 +49,7 @@ function drawLanes() {
 }
 function drawOpts() {
   const f = document.activeElement?.dataset?.o;
-  $('#opts').innerHTML = Object.entries(OPT).map(([k, [n, vs]]) => `<div class="opt"><span>${n}</span><div class="seg" role="group" aria-label="${n}">${vs.map(([v, l]) => `<button data-o="${k}|${v}" aria-pressed="${opts[k] === v}">${l}</button>`).join('')}</div></div>`).join('');
+  $('#opts').innerHTML = Object.entries(OPT).map(([k, [n, vs]]) => `<div class="opt"><span>${n}</span><div class="seg${vs.length > 5 ? ' many' : ''}" role="group" aria-label="${n}">${vs.map(([v, l]) => `<button data-o="${k}|${v}" aria-pressed="${opts[k] === v}">${l}</button>`).join('')}</div></div>`).join('');
   if (f) document.querySelector(`[data-o="${f}"]`)?.focus();
 }
 $('#lanes').onclick = (e) => { const k = e.target.dataset.k; if (!k) return; const [d, t] = k.split('|'); lanes[d] = +t; Au.initAudio(); Au.sfx.ui(); save(); drawLanes(); };
@@ -81,7 +81,7 @@ function start() {
   const hs = In.devices().filter((d) => (lanes[d] ?? -1) >= 0); let slot = 0; const count = [0, 0], humans = [];
   for (const d of hs) if (count[lanes[d]] < opts.size && slot < 4) { count[lanes[d]]++; humans.push({ id: d, team: lanes[d], slot: slot++ }); }
   if (!humans.length) { const id = In.devices()[0]; lanes[id] = 0; drawLanes(); humans.push({ id, team: 0, slot: 0 }); }
-  view.setPlace(nextPlace()); turn++; save(); begin(new Game({ ...opts, humans }));
+  view.setPlace(nextPlace()); turn++; save(); begin(new Game({ ...opts, humans, ground: view.place.ground }));
 }
 function learn(id) {
   const on = In.devices(); id = typeof id === 'string' ? id : on.find((d) => (lanes[d] ?? -1) >= 0) || on[0];
@@ -190,7 +190,8 @@ function pop(text, sub = '', color = '#fff', t = 1.5) {
   el.className = ''; void el.offsetWidth; el.className = 'go';
 }
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
-const pullPop = () => pop('Pull!', `${TEAMS[game.pullTeam].name} throw it off`, TEAMS[game.pullTeam].color, 1.6);
+const FEEL = { wet: ['Rain!', 'Long skids, slippery disc'], sand: ['Beach!', 'Slow running, short dives'] }; // said once, at the first pull
+const pullPop = () => pop(...(game.score[0] + game.score[1] === 0 && FEEL[game.ground] || ['Pull!', `${TEAMS[game.pullTeam].name} throw it off`]), TEAMS[game.pullTeam].color, 1.6);
 // Arrows at the edge of the screen for team-mates the camera can't show.
 const marks = Array.from({ length: 8 }, () => { const b = document.createElement('b'); b.innerHTML = '<i></i><span></span>'; b.hidden = true; $('#edge').append(b); return b; });
 function edgeArrows() {
@@ -234,6 +235,7 @@ function react(e) {
     case 'block': Au.sfx.block(); hype(0.4); break;
     case 'interception': Au.sfx.catch(); hype(0.5); break;
     case 'tip': pop('Tipped!', 'Still in the air', '#fff', 0.7); break;
+    case 'slip': Au.sfx.fake(); pop('Slipped!', 'Wet disc, still in the air', '#fff', 0.8); break;
     case 'turnover': if (e.reason === 'brick') pop('Brick', 'Pull went out: start from the mark', '#fff', 1.4); else { const cut = e.reason === 'interception'; pop(cut ? 'Intercepted!' : 'Turnover', `${cut ? '' : `${WHY[e.reason]}: `}${TEAMS[e.team].name} disc`, TEAMS[e.team].color, 1.4); if (e.reason !== 'interception') Au.groan(0.5); } break;
     case 'goal': hype(1.6); Au.sfx.horn(); pop(e.callahan ? 'Callahan!' : e.p.diveHit && /dive|slide/.test(e.p.st) ? 'Layout goal!' : 'Goal!', `${TEAMS[0].name} ${game.score[0]} – ${game.score[1]} ${TEAMS[1].name}`, TEAMS[e.team].color, 3); break;
     case 'over': finish(e.team); break;

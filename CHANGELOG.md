@@ -5,7 +5,8 @@ Dates are in UTC.
 ## 1 January 2027
 - "Dive!" cue, more forgiving dive timing, and a fix for discs slipping over a diver's hands
 - After the match: slow-motion replay of the best dive, player of the match and longest pass
-- Four places: park, evening, rain and beach (looks only)
+- Five places: park, stadium, rain, evening and beach
+- The ground matters: long skids and slippery discs in the rain; slower running, lower jumps and short dives on sand
 - Green ring under free team-mates on Very easy and Easy
 - Normal is easier and sits between Easy and Hard
 - Computer players usually risk a throw before the stall count runs out

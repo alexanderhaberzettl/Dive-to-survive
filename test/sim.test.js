@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Game, F, planThrow } from '../src/sim.js';
+import { Game, F, GROUND, planThrow } from '../src/sim.js';
 
 const DT = 1 / 60;
 const A = { id: 'a', team: 0, slot: 0 }, B = { id: 'b', team: 1, slot: 1 };
@@ -236,6 +236,26 @@ test('the best dive can be shown again', async () => {
   for (let i = 0; !r.best && i < 60 * 900; i++) { g.step(DT); for (const e of g.drain()) r.event(e, g); r.record(g); }
   const s = r.ghost(g); let t = 0, dived = false; while (s.play(DT)) { t += DT; dived ||= s.star.st === 'dive'; assert.ok(s.players.every((p) => Number.isFinite(p.x + p.face))); }
   assert.ok(dived); assert.ok(t > 2.5 && t < 8, `${t} s`);
+});
+
+test('the ground changes how it plays: wet skids and slips, sand is slow with short dives', () => {
+  const on = (ground) => {
+    const g = scene([A]); g.ground = ground; g.on = GROUND[ground]; const a = g.players[0]; g.disc.holder = g.players[1]; Object.assign(a, { x: 0, z: 0 });
+    run(g, 1.5, { a: { mx: 1 } }); const fast = a.vx, x = a.x; run(g, 1.2, { a: {} }); const skid = a.x - x;
+    run(g, 1.5, { a: { mx: -1 } }); let y = 0; g.step(DT, { a: { mx: -1, jump: true } }); for (let i = 0; i < 60; i++) { g.step(DT, { a: {} }); y = Math.max(y, a.y); }
+    run(g, 1, { a: {} }); const x1 = a.x; g.step(DT, { a: { dive: true } }); let t = 0; for (; a.st !== 'run' && t < 4; t += DT) g.step(DT, { a: {} });
+    return { fast, skid, y, slid: Math.abs(a.x - x1), t };
+  };
+  const g = on('grass'), w = on('wet'), s = on('sand');
+  assert.ok(w.skid > g.skid * 1.4 && w.slid > g.slid * 1.15, JSON.stringify([g, w])); assert.ok(Math.abs(w.fast - g.fast) < 0.1);
+  assert.ok(s.fast < g.fast * 0.95 && s.y < g.y * 0.8 && s.slid < g.slid * 0.85 && s.t < g.t, JSON.stringify([g, s]));
+});
+
+test('only a fingertip catch can slip, and only in the rain', () => {
+  const slips = (ground, off) => { let n = 0; for (let k = 0; k < 60; k++) {
+    const g = scene(); g.on = GROUND[ground]; Object.assign(g.players[1], { x: 10, z: off, face: Math.PI }); g.release(g.players[0], planThrow(g.players[0], 20, 0)); n += has(run(g, 1.2, {}), 'slip');
+  } return n; };
+  assert.equal(slips('grass', 0.8), 0); assert.equal(slips('wet', 0.2), 0); const n = slips('wet', 0.8); assert.ok(n > 8 && n < 36, `${n} of 60`);
 });
 
 test('missing the moment is fine: the power comes back down and turns green again', () => {
