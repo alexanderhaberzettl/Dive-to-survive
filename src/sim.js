@@ -26,10 +26,12 @@ export const LEVELS = {
   veryeasy: { nerve: 0, freeze: 0.38, bite: 1, err: 0.12, react: 1.5, speed: 0.76, dive: 0.1, lag: 0.55, rash: 2.2, grab: -0.25, mark: 2.7 },
   // the people on your side when you play on very easy
   helper: { bite: 0.3, err: 0.015, react: 0.4, speed: 1.06, dive: 1, lag: 0, grab: 0.35 },
-  // your side on the other levels, and matches between computers
+  // on easy and normal
+  buddy: { nerve: 0.5, freeze: 0.2, bite: 0.5, err: 0.03, react: 0.5, speed: 1.01, dive: 0.9, lag: 0.04, grab: 0.15 },
+  // on hard, and matches between computers
   mate: { nerve: 0.5, freeze: 0.25, bite: 0.65, err: 0.04, react: 0.6, speed: 0.95, dive: 0.7, lag: 0.08 },
   easy: { nerve: 0.15, freeze: 0.34, bite: 0.95, err: 0.11, react: 1.3, speed: 0.78, dive: 0.2, lag: 0.47, rash: 1.8, grab: -0.2, mark: 2.3 },
-  normal: { nerve: 0.3, freeze: 0.3, bite: 0.85, err: 0.085, react: 1.1, speed: 0.82, dive: 0.35, lag: 0.38, rash: 1.5, grab: -0.1, mark: 2.1 },
+  normal: { nerve: 0.2, freeze: 0.32, bite: 0.9, err: 0.1, react: 1.2, speed: 0.8, dive: 0.28, lag: 0.43, rash: 1.7, grab: -0.15, mark: 2.2 },
   hard: { nerve: 0.75, freeze: 0.15, bite: 0.55, err: 0.02, react: 0.35, speed: 1, dive: 0.9, lag: 0.08 },
 };
 
@@ -146,7 +148,7 @@ export class Game {
   skill(p) {
     const foe = this.humans.some((h) => h.team !== p.team), mate = this.humans.some((h) => h.team === p.team), very = this.level === 'veryeasy';
     if (foe) return LEVELS[mate && very ? 'easy' : this.level]; // humans on both sides: keep it even
-    return LEVELS[mate && very ? 'helper' : 'mate'];
+    return LEVELS[mate ? { veryeasy: 'helper', easy: 'buddy', normal: 'buddy' }[this.level] || 'mate' : 'mate'];
   }
   mates(p) { return this.players.filter((q) => q.team === p.team && q !== p); }
   foes(p) { return this.players.filter((q) => q.team !== p.team); }
