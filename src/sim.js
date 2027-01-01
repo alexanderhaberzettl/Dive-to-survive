@@ -463,7 +463,8 @@ export class Game {
     if (!p.diveHit && p.diveMin < 1.3) this.emit('diveMiss', { p });
   }
   // Which way to dive, leaving the ground in `wait` seconds, to get both hands on the disc. Null if it cannot work.
-  diveAim(p, wait = 0) {
+  // way: only dives that go roughly in this direction.
+  diveAim(p, wait = 0, way = null) {
     const d = this.disc; if (d.state !== 'air' || d.pull) return null;
     const x = p.x + p.vx * wait, z = p.z + p.vz * wait, v = clamp(hyp(p.vx, p.vz) + 3.6, 7, 11), up = p.st === 'air' ? Math.max(p.vy, 0) + 1.6 : 3.1;
     let best = null;
@@ -471,6 +472,7 @@ export class Game {
       const q = this.discAt(this.time + wait + tau); if (!q || q.y < 0.05) break;
       const y = p.y + up * tau - (BODY_G / 2) * tau * tau; if (y < 0 && tau > 0.2) break;
       if (q.y > y + 1.45 || !this.inBounds(q.x, q.z)) continue;
+      if (way !== null && Math.abs(angDiff(Math.atan2(q.z - z, q.x - x), way)) > 0.9) continue;
       const off = Math.abs(hyp(q.x - x, q.z - z) - v * tau - REACH.ahead);
       if (off < 0.9 && (!best || off < best.off)) best = { a: Math.atan2(q.z - z, q.x - x), off, tau };
     }
@@ -479,10 +481,14 @@ export class Game {
   // The moment to dive: running would be too late, or an opponent is there too and a dive gets there clearly first.
   diveOn(p, wait = 0) {
     const d = this.disc; if (d.state !== 'air' || d.pull || this.phase !== 'live' || p.st !== 'run' || p.noTouch > 0 || (p === d.thrower && !d.tipped)) return null;
-    const f = this.diveAim(p, wait); if (!f) return null;
+    // A person on the run is judged by the course they are on, bots by the best they could do.
+    const course = p.human && hyp(p.vx, p.vz) > 4, f = this.diveAim(p, wait, course ? Math.atan2(p.vz, p.vx) : null); if (!f) return null;
     let on = 9; // when running gets you there
-    for (let t = 0; t < 0.8; t += 0.05) { const q = this.discAt(this.time + t); if (q && q.y < 2.3 && hyp(q.x - p.x - p.vx * 0.05, q.z - p.z - p.vz * 0.05) < 0.9 + RUN * t * 0.92) { on = t; break; } }
-    if (on === 9) return p.team === d.thrTeam && this.intercept(p).slack > 0.05 ? null : f;
+    for (let t = 0; t < (course ? 2.5 : 0.8); t += 0.05) {
+      const q = this.discAt(this.time + t); if (!q || q.y > 2.3) continue;
+      if (hyp(q.x - p.x - p.vx * 0.05, q.z - p.z - p.vz * 0.05) < 0.9 + RUN * t * 0.92 && (!course || hyp(q.x - p.x - p.vx * t, q.z - p.z - p.vz * t) < 0.9 + 1.5 * t * t)) { on = t; break; }
+    }
+    if (on === 9) return !course && p.team === d.thrTeam && this.intercept(p).slack > 0.05 ? null : f;
     if (on < wait + f.tau + 0.1) return null;
     const q = this.discAt(this.time + wait + f.tau);
     return this.foes(p).some((o) => hyp(o.x + o.vx * f.tau - q.x, o.z + o.vz * f.tau - q.z) < 2) ? f : null;
@@ -492,18 +498,18 @@ export class Game {
     if (this.time < (p.cueAt || 0)) return p.cue; p.cueAt = this.time + 0.04;
     let on = !!this.diveOn(p);
     for (let w = 0.1; !on && w < DIVE_EARLY; w += 0.1) on = !!this.diveOn(p, w);
-    return (p.cue = on);
+    if (on && !p.cue) p.cueTill = this.time + 0.25; // no flicker
+    return (p.cue = on || (this.time < (p.cueTill || 0) && this.disc.state === 'air' && p.st === 'run'));
   }
   // A person's dive goes for the disc when they roughly aim at it. Pressed a touch too early, it waits for the right step.
   timeDive(p, cmd, dt) {
     if (cmd.dive) p.diveWant = DIVE_EARLY;
     if (!(p.diveWant > 0)) return false;
-    const m = hyp(cmd.mx, cmd.mz), fits = (f) => f && (m < 0.3 || Math.abs(angDiff(f.a, Math.atan2(cmd.mz, cmd.mx))) < 0.9);
-    const now = this.diveAim(p); let later = false;
-    if (!fits(now)) for (let w = 0.04; w < p.diveWant; w += 0.04) if (fits(this.diveAim(p, w))) { later = true; break; }
+    const way = hyp(cmd.mx, cmd.mz) < 0.3 ? null : Math.atan2(cmd.mz, cmd.mx), now = this.diveAim(p, 0, way); let later = false;
+    if (!now) for (let w = 0.04; w < p.diveWant; w += 0.04) if (this.diveAim(p, w, way)) { later = true; break; }
     p.diveWant -= dt;
     if (later) return false;
-    p.diveWant = 0; this.startDive(p, fits(now) ? { mx: Math.cos(now.a), mz: Math.sin(now.a) } : cmd);
+    p.diveWant = 0; this.startDive(p, now ? { mx: Math.cos(now.a), mz: Math.sin(now.a) } : cmd);
     return true;
   }
 

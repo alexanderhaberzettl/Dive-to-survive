@@ -44,3 +44,13 @@ test('the whole tutorial runs from the first lesson to the end', () => {
   for (let i = 0; i < 60 * 240 && !done; i++) { g.step(DT, { a: g.status === 'play' ? PUPIL[g.lesson.title](g, g.t) : {} }); done = g.drain().some((e) => e.type === 'tutorialDone'); }
   assert.ok(done, `stopped at ${g.lesson.title}`);
 });
+
+test('reacting to the "Dive!" cue wins the dive lesson', () => {
+  for (const lag of [0.1, 0.2, 0.3]) {
+    const g = new Drill({ id: 'a', team: 0, slot: 0 }); g.goTo(LESSONS.findIndex((l) => l.title === 'Dive')); let cue = null, sent = false;
+    for (let t = 0; t < 6 && g.status === 'play'; t += 1 / 60) {
+      if (cue === null && g.diveCue(g.me())) cue = t; const dive = cue !== null && !sent && t > cue + lag; sent ||= dive; g.step(1 / 60, { a: { mx: 1, mz: 0, dive } });
+    }
+    assert.equal(g.status, 'win', `after ${lag} s`);
+  }
+});
